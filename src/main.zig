@@ -1,4 +1,20 @@
-const panchang_html = @embedFile("ui/panchang.html");
+// The page with its style sheet and scripts inlined, as webui serves one file.
+const page_html: [:0]const u8 = blk: {
+    var html: []const u8 = @embedFile("ui/index.html");
+    html = inlined(html, "<link rel=\"stylesheet\" href=\"style.css\" />", "<style>", @embedFile("ui/style.css"), "</style>");
+    html = inlined(html, "<script src=\"vue.js\"></script>", "<script>", @embedFile("ui/vendor/vue.js"), "</script>");
+    // This script needs the page to exist, so it goes last.
+    html = inlined(html, "<script defer src=\"app.js\"></script>", "", "", "");
+    html = inlined(html, "</body>", "<script>", @embedFile("ui/app.js"), "</script></body>");
+    break :blk html ++ "";
+};
+
+fn inlined(comptime html: []const u8, comptime tag: []const u8, comptime open: []const u8, comptime content: []const u8, comptime close: []const u8) []const u8 {
+    @setEvalBranchQuota(10_000_000);
+    if (std.mem.indexOf(u8, content, "</script") != null) @compileError("inlined file would end its script tag early");
+    const at = std.mem.indexOf(u8, html, tag) orelse @compileError("missing from index.html: " ++ tag);
+    return html[0..at] ++ open ++ content ++ close ++ html[at + tag.len ..];
+}
 
 var panchang_window: webui = undefined;
 var muhurt_window: webui = undefined;
@@ -22,8 +38,9 @@ pub fn main(init: std.process.Init) !void {
     var win = try webui.newWindow();
     _ = try win.binding("getPanchanga", getPanchanga);
     _ = try win.binding("isSwiephAvailable", isSwiephAvailable);
-    //_ = try win.showBrowser(panchang_html, .AnyBrowser);
-    _ = try win.show(panchang_html);
+    // Browsers keep settings per address, so use the same port each time if it is free.
+    win.setPort(47825) catch {};
+    _ = try win.show(page_html);
 
     //std.debug.print("{d}\n", .{try webui.getPort(win)});
 

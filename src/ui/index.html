@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Panchanga and Muhurta</title>
+    <!-- main.zig replaces the next three tags with the files themselves. -->
+    <link rel="stylesheet" href="style.css" />
+    <script src="vue.js"></script>
+    <script defer src="app.js"></script>
+    <!-- Provides getPanchanga and isSwiephAvailable. -->
+    <script src="webui.js"></script>
+  </head>
+
+  <body>
+    <div id="app" v-cloak>
+      <header class="masthead">
+        <h1>Panchanga <span>and</span> Muhurta</h1>
+        <div class="tabs" role="group" aria-label="View">
+          <button :aria-pressed="tab === 'day'" @click="tab = 'day'">Day</button>
+          <button :aria-pressed="tab === 'search'" @click="tab = 'search'">Search</button>
+        </div>
+      </header>
+
+      <main>
+        <p v-if="showDataWarning" class="notice warn" role="status">
+          <span v-if="isWeb">
+            The precise ephemeris could not be loaded, so times are slightly less accurate. Reload the page to try again.
+          </span>
+          <span v-else>
+            Swiss Ephemeris data was not found, so times are slightly less accurate. To fix this, download
+            <span class="url">https://github.com/aloistr/swisseph/archive/refs/heads/master.zip</span>
+            and copy its “ephe” folder next to this program.
+          </span>
+          <button class="quiet" @click="showDataWarning = false">Dismiss</button>
+        </p>
+
+        <section class="panel">
+          <form class="place" @submit.prevent="findPlace">
+            <label class="field grow">
+              <span>Place</span>
+              <input v-model.trim="query" type="search" autocomplete="off" placeholder="City or town" />
+            </label>
+            <button type="submit" :disabled="!query || finding">{{ finding ? "Finding…" : "Find" }}</button>
+          </form>
+
+          <p v-if="placeError" class="notice bad" role="alert">{{ placeError }}</p>
+          <ul v-if="matches.length" class="matches">
+            <li v-for="match in matches"><button @click="choosePlace(match)">{{ match.display_name }}</button></li>
+            <li class="credit">Places © OpenStreetMap contributors</li>
+          </ul>
+
+          <details class="coords" :open="coordsOpen" @toggle="coordsOpen = $event.target.open">
+            <summary>
+              <strong>{{ settings.place || "Custom location" }}</strong>
+              <span class="dim">{{ coordinateSummary }}</span>
+            </summary>
+            <div class="row">
+              <label class="field"><span>Latitude</span><input v-model="settings.lat" type="number" step="any" min="-90" max="90" @input="settings.place = ''" /></label>
+              <label class="field"><span>Longitude</span><input v-model="settings.lon" type="number" step="any" min="-180" max="180" @input="settings.place = ''" /></label>
+              <label class="field"><span>Hours from UTC</span><input v-model="settings.tz" type="number" step="0.25" min="-12" max="14" /></label>
+            </div>
+            <p v-if="zoneLooksWrong" class="notice warn" role="status">
+              UTC{{ zoneText }} looks wrong for this place. Set the hours from UTC for the dates you are viewing, including summer time.
+            </p>
+          </details>
+
+          <div v-if="tab === 'day'" class="row dates">
+            <button class="step" aria-label="Previous day" @click="stepDay(-1)">‹</button>
+            <label class="field grow"><span>Date</span><input v-model="day" type="date" required /></label>
+            <button class="step" aria-label="Next day" @click="stepDay(1)">›</button>
+            <button class="quiet" @click="day = today()">Today</button>
+          </div>
+          <div v-else class="row dates">
+            <label class="field grow"><span>From</span><input v-model="from" type="date" required /></label>
+            <label class="field grow"><span>To</span><input v-model="to" type="date" required /></label>
+          </div>
+
+          <details class="filters">
+            <summary>
+              <strong>Avoid</strong>
+              <span class="dim">{{ filterSummary }}</span>
+            </summary>
+
+            <fieldset>
+              <legend>Doshas</legend>
+              <label v-for="rule in rules" class="chip"><input v-model="settings.rules" type="checkbox" :value="rule.key" />{{ rule.label }}</label>
+            </fieldset>
+
+            <fieldset>
+              <legend>People</legend>
+              <p class="hint">Choose everyone’s birth nakshatra for tarabala, and birth rashi for chandrabala.</p>
+              <details v-for="list in peopleLists" class="picker">
+                <summary>{{ list.label }} <span class="dim">{{ chosen(list) }}</span></summary>
+                <label v-for="(name, index) in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="index" />{{ name }}</label>
+              </details>
+              <div v-if="settings.natalRashis.length" class="houses">
+                <span>Moon not in house</span>
+                <label v-for="house in [4, 8, 12]" class="chip"><input v-model="settings.houses" type="checkbox" :value="house" />{{ house }}</label>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Never use</legend>
+              <details v-for="list in neverLists" class="picker">
+                <summary>{{ list.label }} <span class="dim">{{ chosen(list) }}</span></summary>
+                <label v-for="(name, index) in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="index" />{{ name }}</label>
+              </details>
+            </fieldset>
+
+            <button class="quiet" @click="resetFilters">Reset to defaults</button>
+          </details>
+
+          <button v-if="tab === 'search'" class="primary" :disabled="!canSearch || searching" @click="search">
+            {{ searching ? "Searching…" : "Find good times" }}
+          </button>
+        </section>
+
+        <p v-if="error" class="notice bad" role="alert">{{ error }}</p>
+
+        <section v-if="tab === 'day' && dayView" :class="{ stale: dayBusy }">
+          <header class="day-head">
+            <h2>{{ dayView.date }}</h2>
+            <dl>
+              <div><dt>Weekday</dt><dd>{{ dayView.wara }}</dd></div>
+              <div><dt>Sunrise</dt><dd>{{ dayView.sunrise }}</dd></div>
+              <div><dt>Tithi at sunrise</dt><dd>{{ dayView.tithi }}</dd></div>
+            </dl>
+          </header>
+
+          <div class="strip" aria-hidden="true">
+            <a v-for="slot in dayView.slots" tabindex="-1" :href="'#slot-' + slot.id" :class="slot.doshas.length ? 'bad' : 'good'" :style="{ flexGrow: slot.length }" :title="slot.time"></a>
+          </div>
+          <p class="legend"><span class="good">Clear</span> <span class="bad">Has a dosha you avoid</span> <span class="dim">Sunrise to sunrise</span></p>
+
+          <ol class="slots">
+            <li v-for="slot in dayView.slots" :id="'slot-' + slot.id" :class="slot.doshas.length ? 'bad' : 'good'">
+              <h3>{{ slot.time }} <span class="dim">{{ slot.duration }}</span></h3>
+              <p class="doshas">{{ slot.doshas.length ? slot.doshas.join(" · ") : "Clear" }}</p>
+              <dl class="limbs">
+                <div v-for="limb in slot.limbs" :class="{ same: limb.same }"><dt>{{ limb.label }}</dt><dd>{{ limb.value }}</dd></div>
+              </dl>
+            </li>
+          </ol>
+        </section>
+
+        <section v-if="tab === 'search' && found">
+          <header class="result-head">
+            <h2>{{ foundSummary }}</h2>
+            <div v-if="found.windows.length" class="row">
+              <label class="field"><span>Order</span>
+                <select v-model="order"><option value="date">By date</option><option value="length">Longest first</option></select>
+              </label>
+              <button class="quiet" @click="downloadCsv">Download CSV</button>
+            </div>
+          </header>
+          <p v-if="searchChanged" class="notice warn" role="status">The place, dates or filters have changed since this search.</p>
+          <p v-if="!found.windows.length" class="empty">
+            No time in this period avoids everything you chose. Try a longer period or fewer filters.
+            With several birth nakshatras or rashis, there may be no time that suits everyone.
+          </p>
+
+          <section v-for="group in shownGroups" :key="group.key" class="group">
+            <h3 v-if="group.title">{{ group.title }} <span class="dim">{{ group.detail }}</span></h3>
+            <details v-for="win in group.windows" :key="win.id" class="window" @toggle="showSlots(win, $event.target.open)">
+              <summary>
+                <span v-if="order === 'length'" class="when">{{ win.date }}</span>
+                <strong>{{ win.time }}</strong>
+                <span class="duration">{{ win.duration }}</span>
+                <span class="dim lagnas">{{ win.lagnas }} lagna</span>
+              </summary>
+              <div v-for="slot in opened[win.id]" class="part">
+                <h4>{{ slot.time }}</h4>
+                <dl class="limbs"><div v-for="limb in slot.limbs" :class="{ same: limb.same }"><dt>{{ limb.label }}</dt><dd>{{ limb.value }}</dd></div></dl>
+              </div>
+            </details>
+          </section>
+          <button v-if="shownGroups.length < groups.length" class="more" @click="limit += 40">Show more</button>
+        </section>
+      </main>
+
+      <footer>
+        Developed by Alok Parlikar, based on the concepts taught in the Panchanga and Muhurta course (2025) by Shri Vedanjanam ji.
+        <a href="https://github.com/happyalu/panchang-muhurt" target="_blank" rel="noopener">Source code and licence</a>
+      </footer>
+    </div>
+  </body>
+</html>

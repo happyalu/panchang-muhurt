@@ -1,0 +1,432 @@
+"use strict";
+
+(() => {
+  // Names in the order used by the engine, which takes them by position.
+  const NAKSHATRAS = "Ashwini,Bharani,Krittika,Rohini,Mrigashira,Ardra,Punarvasu,Pushya,Ashlesha,Magha,Purva Phalguni,Uttara Phalguni,Hasta,Chitra,Swati,Vishakha,Anuradha,Jyeshtha,Moola,Purva Ashadha,Uttara Ashadha,Shravana,Dhanishtha,Shatabhisha,Purva Bhadrapada,Uttara Bhadrapada,Revati".split(",");
+  const RASHIS = "Aries,Taurus,Gemini,Cancer,Leo,Virgo,Libra,Scorpio,Sagittarius,Capricorn,Aquarius,Pisces".split(",");
+  const YOGAS = "Vishkambha,Priti,Ayushman,Saubhagya,Shobhana,Atiganda,Sukarma,Dhriti,Shoola,Ganda,Vriddhi,Dhruva,Vyaghata,Harshana,Vajra,Siddhi,Vyatipata,Variyan,Parigha,Shiva,Siddha,Sadhya,Shubha,Shukla,Brahma,Indra,Vaidhriti".split(",");
+  const WARAS = ["raviwara", "somawara", "mangalawara", "budhawara", "guruwara", "shukrawara", "shaniwara"];
+
+  // Engine names that need more than capital letters and spaces.
+  const LABELS = {
+    preeti: "Priti", vishaka: "Vishakha", mool: "Moola", shatabisha: "Shatabhisha",
+    krakacha_yoga: "Krakacha yoga", rikta_tithi: "Rikta tithi", sthir_karana: "Sthira karana",
+    vishti_karana: "Vishti karana", prohibited_yoga: "Yoga you never use", bad_tarabala: "Weak tarabala",
+    prohibited_nakshatra: "Nakshatra you never use", bad_chandrabala: "Weak chandrabala",
+    nakshatra_vish_ghati: "Visha ghati", nakshatra_ushna_ghati: "Ushna ghati",
+    sun_in_jup_sign: "Sun in Jupiter’s sign", bad_lagna: "Lagna type you avoid", ekargala: "Ekargala",
+  };
+
+  const RULES = [
+    { key: "no_krakach_yoga", label: "Krakacha yoga", on: true },
+    { key: "no_rikta_tithi", label: "Rikta tithi", on: true },
+    { key: "no_sthir_karan", label: "Sthira karana", on: true },
+    { key: "no_vishti_karan", label: "Vishti karana", on: true },
+    { key: "no_nakshatra_vish_ghati", label: "Visha ghati", on: true },
+    { key: "no_nakshatra_ushna_ghati", label: "Ushna ghati", on: true },
+    { key: "no_ekargala", label: "Ekargala", on: true },
+    { key: "sun_not_in_jup_sign", label: "Sun in Jupiter’s sign", on: true },
+    { key: "no_sthir_lagna", label: "Fixed lagna" },
+    { key: "no_chara_lagna", label: "Movable lagna" },
+    { key: "no_dvi_lagna", label: "Dual lagna" },
+  ];
+
+  const LIMBS = [
+    ["true_tithi", "Tithi"], ["nakshatra", "Nakshatra"], ["yoga", "Yoga"], ["karana", "Karana"],
+    ["lagna", "Lagna"], ["chandra_rashi", "Moon"], ["surya_rashi", "Sun"],
+  ];
+
+  const defaultFilters = () => ({
+    rules: RULES.filter((rule) => rule.on).map((rule) => rule.key),
+    natalNakshatras: [], natalRashis: [], houses: [4, 8, 12],
+    neverNakshatras: [], neverYogas: [],
+  });
+  const defaultSettings = () => ({ place: "Pune, India", lat: 18.5204, lon: 73.8567, tz: 5.5, ...defaultFilters() });
+
+  const STORE = "panchanga-settings";
+  function loadSettings() {
+    const settings = defaultSettings();
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE)) ?? {};
+      for (const key of Object.keys(settings)) {
+        if (key in saved && Array.isArray(saved[key]) === Array.isArray(settings[key])) settings[key] = saved[key];
+      }
+    } catch {
+      // Storage can be blocked or damaged; the defaults still work.
+    }
+    return settings;
+  }
+
+  const label = (name) =>
+    LABELS[name] ?? name.split("_").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+
+  // Dates. Julian days are turned into a Date whose UTC fields hold local time.
+  const pad = (number) => String(number).padStart(2, "0");
+  const localTime = (jd, tz) => new Date(Math.round((jd - 2440587.5 + tz / 24) * 86400) * 1000);
+  const isoDate = (date) => date.toISOString().slice(0, 10);
+  const clock = (date) => `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+  const dateText = (date) =>
+    date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const addDays = (date, days) => new Date(date.getTime() + days * 86400000);
+  function today(monthsAhead = 0) {
+    const now = new Date();
+    now.setMonth(now.getMonth() + monthsAhead);
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }
+
+  function durationText(days) {
+    const minutes = Math.round(days * 1440);
+    if (minutes < 1) return "under 1 min";
+    const hours = Math.floor(minutes / 60);
+    return [hours && `${hours} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
+  }
+
+  // The date on which the Vedic day (sunrise to sunrise) of a slot began.
+  function vedicDate(span, tz) {
+    const begin = localTime(span.begin.jd_utc, tz);
+    return begin.getUTCDay() === WARAS.indexOf(span.panchanga.wara) ? begin : addDays(begin, -1);
+  }
+
+  function timeRange(begin, end, tz, day) {
+    const mark = (jd) => {
+      const time = localTime(jd, tz);
+      return clock(time) + (isoDate(time) > day ? " (+1)" : "");
+    };
+    return `${mark(begin)} – ${mark(end)}`;
+  }
+
+  // Prepares engine spans for display. Values equal to the previous slot's are marked.
+  function describe(spans, tz) {
+    return spans.map((span, id) => {
+      const previous = spans[id - 1]?.panchanga;
+      const day = isoDate(vedicDate(span, tz));
+      return {
+        id,
+        length: span.end.jd_utc - span.begin.jd_utc,
+        time: timeRange(span.begin.jd_utc, span.end.jd_utc, tz, day),
+        duration: durationText(span.end.jd_utc - span.begin.jd_utc),
+        doshas: Object.keys(span.panchanga.dosha).filter((key) => span.panchanga.dosha[key]).map(label),
+        limbs: LIMBS.map(([key, name]) => ({
+          label: name, value: label(span.panchanga[key]), same: previous?.[key] === span.panchanga[key],
+        })),
+      };
+    });
+  }
+
+  // Joins slots that follow one another within the same Vedic day.
+  function joinWindows(spans, tz) {
+    const windows = [];
+    let current = null;
+    for (const span of spans) {
+      const date = vedicDate(span, tz);
+      const day = isoDate(date);
+      const touches = current && Math.abs(span.begin.jd_utc - current.end) < 1 / 86400;
+      if (touches && current.day === day) {
+        current.end = span.end.jd_utc;
+        current.spans.push(span);
+      } else {
+        current = { id: windows.length, day, date: dateText(date), begin: span.begin.jd_utc, end: span.end.jd_utc, spans: [span] };
+        windows.push(current);
+      }
+    }
+    for (const win of windows) {
+      win.length = win.end - win.begin;
+      win.time = timeRange(win.begin, win.end, tz, win.day);
+      win.duration = durationText(win.length);
+      win.lagnas = [...new Set(win.spans.map((span) => label(span.panchanga.lagna)))].join(", ");
+    }
+    return windows;
+  }
+
+  // On the desktop, webui needs a moment to connect the page to the engine.
+  async function engineReady() {
+    for (let waited = 0; waited < 10000; waited += 50) {
+      const connected = window.isWebVersion || window.webui?.isConnected();
+      if (connected && window.getPanchanga && window.isSwiephAvailable) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error("the engine did not connect");
+  }
+
+  const FAILED =
+    "This could not be calculated. Check the place and dates. Places inside the Arctic and Antarctic circles are not supported.";
+
+  const app = Vue.createApp({
+    data() {
+      return {
+        settings: loadSettings(),
+        tab: "day",
+        day: today(), from: today(), to: today(1),
+        coordsOpen: false,
+        query: "", finding: false, matches: [], placeError: "",
+        dayView: null, dayBusy: false,
+        found: null, opened: {}, searching: false, order: "date", limit: 40,
+        error: "",
+        showDataWarning: false,
+        isWeb: Boolean(window.isWebVersion),
+        rules: RULES,
+        peopleLists: [
+          { key: "natalNakshatras", label: "Birth nakshatras", names: NAKSHATRAS },
+          { key: "natalRashis", label: "Birth rashis", names: RASHIS },
+        ],
+        neverLists: [
+          { key: "neverYogas", label: "Yogas", names: YOGAS },
+          { key: "neverNakshatras", label: "Nakshatras", names: NAKSHATRAS },
+        ],
+      };
+    },
+
+    computed: {
+      placeValid() {
+        const within = (value, limit) => value !== "" && value !== null && Math.abs(value) <= limit;
+        return within(this.settings.lat, 90) && within(this.settings.lon, 180) && within(this.settings.tz, 14);
+      },
+      zoneText() {
+        const minutes = Math.round(Math.abs(this.settings.tz) * 60);
+        return `${this.settings.tz < 0 ? "−" : "+"}${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
+      },
+      // Clock time rarely strays more than three hours from the sun.
+      zoneLooksWrong() {
+        if (!this.placeValid) return false;
+        const gap = Math.abs(this.settings.tz - this.settings.lon / 15);
+        return Math.min(gap, 24 - gap) > 3.25;
+      },
+      coordinateSummary() {
+        if (!this.placeValid) return "Enter a latitude, longitude and time zone";
+        const { lat, lon } = this.settings;
+        return `${Math.abs(lat).toFixed(2)}°${lat < 0 ? "S" : "N"} ${Math.abs(lon).toFixed(2)}°${lon < 0 ? "W" : "E"}, UTC${this.zoneText}`;
+      },
+      filterSummary() {
+        const { rules, natalNakshatras, natalRashis, neverNakshatras, neverYogas } = this.settings;
+        const count = (number, one, many) => number && `${number} ${number === 1 ? one : many}`;
+        return [
+          count(rules.length, "dosha", "doshas"),
+          count(natalNakshatras.length, "birth nakshatra", "birth nakshatras"),
+          count(natalRashis.length, "birth rashi", "birth rashis"),
+          count(neverYogas.length, "yoga", "yogas"),
+          count(neverNakshatras.length, "nakshatra", "nakshatras"),
+        ].filter(Boolean).join(", ") || "Nothing";
+      },
+      filters() {
+        const filters = {
+          good_tarabala_for: this.settings.natalNakshatras,
+          prohibited_nakshatra: this.settings.neverNakshatras,
+          prohibited_yoga: this.settings.neverYogas,
+          good_chandrabala_for: this.settings.natalRashis,
+          bad_chandrabala_houses: this.settings.houses,
+        };
+        for (const { key } of RULES) filters[key] = this.settings.rules.includes(key);
+        return filters;
+      },
+      dayRequest() {
+        return this.placeValid && this.day ? this.request(0, this.day, this.day) : "";
+      },
+      searchRequest() {
+        return this.canSearch ? this.request(1, this.from, this.to) : "";
+      },
+      canSearch() {
+        return Boolean(this.placeValid && this.from && this.to);
+      },
+      searchChanged() {
+        return this.found.request !== this.searchRequest;
+      },
+      foundSummary() {
+        const { windows } = this.found;
+        if (!windows.length) return "No good times found";
+        const days = new Set(windows.map((win) => win.day)).size;
+        return `${windows.length} ${windows.length === 1 ? "window" : "windows"} on ${days} ${days === 1 ? "day" : "days"}`;
+      },
+      groups() {
+        const { windows } = this.found;
+        if (this.order === "length") {
+          return [...windows].sort((a, b) => b.length - a.length).map((win) => ({ key: win.id, windows: [win] }));
+        }
+        const groups = new Map();
+        for (const win of windows) {
+          if (!groups.has(win.day)) groups.set(win.day, { key: win.day, title: win.date, windows: [] });
+          groups.get(win.day).windows.push(win);
+        }
+        return [...groups.values()].map((group) => {
+          const { wara, uday_tithi } = group.windows[0].spans[0].panchanga;
+          return { ...group, detail: `${label(wara)}, ${label(uday_tithi)}` };
+        });
+      },
+      shownGroups() {
+        return this.groups.slice(0, this.limit);
+      },
+    },
+
+    watch: {
+      settings: {
+        deep: true,
+        handler(settings) {
+          try {
+            localStorage.setItem(STORE, JSON.stringify(settings));
+          } catch {
+            // Not remembered; everything else still works.
+          }
+        },
+      },
+      // Opened when it needs attention, but never closed while someone is typing.
+      zoneLooksWrong: {
+        immediate: true,
+        handler(wrong) {
+          if (wrong) this.coordsOpen = true;
+        },
+      },
+      dayRequest: { immediate: true, handler: "scheduleDay" },
+      tab() {
+        this.error = "";
+        if (this.tab === "day") this.scheduleDay();
+      },
+      order() {
+        this.limit = 40;
+      },
+    },
+
+    methods: {
+      today,
+
+      chosen(list) {
+        return this.settings[list.key].slice().sort((a, b) => a - b).map((index) => list.names[index]).join(", ") || "None";
+      },
+      resetFilters() {
+        Object.assign(this.settings, defaultFilters());
+      },
+      // Details are worked out when a window is first opened; there can be hundreds.
+      showSlots(win, open) {
+        if (open) this.opened[win.id] ??= Vue.markRaw(describe(win.spans, this.found.tz));
+      },
+      stepDay(days) {
+        // The date is midnight UTC, so stepping is safe across clock changes.
+        this.day = isoDate(addDays(new Date(this.day || today()), days));
+      },
+
+      request(mode, start, end) {
+        const { lat, lon, tz } = this.settings;
+        return JSON.stringify({
+          lat: Number(lat), lon: Number(lon), tz: Number(tz),
+          start_date: start, end_date: end, max_results: 100, mode, filters: this.filters,
+        });
+      },
+      async compute(request) {
+        await engineReady();
+        const response = JSON.parse(await window.getPanchanga(request));
+        if (response.err) throw new Error("engine reported an error");
+        return response.data;
+      },
+
+      scheduleDay() {
+        clearTimeout(this.dayTimer);
+        this.dayTimer = setTimeout(() => this.showDay(), 150);
+      },
+      async showDay() {
+        const request = this.dayRequest;
+        if (!request || this.tab !== "day" || this.dayView?.request === request) return;
+        const { tz } = JSON.parse(request);
+        this.dayBusy = true;
+        try {
+          const spans = await this.compute(request);
+          if (request !== this.dayRequest) return; // A newer request is on its way.
+          const first = spans[0];
+          this.error = "";
+          this.dayView = {
+            request,
+            date: dateText(vedicDate(first, tz)),
+            wara: label(first.panchanga.wara),
+            tithi: label(first.panchanga.uday_tithi),
+            sunrise: clock(localTime(first.begin.jd_utc, tz)),
+            slots: describe(spans, tz),
+          };
+        } catch (error) {
+          if (request !== this.dayRequest) return;
+          console.error(error);
+          this.dayView = null;
+          this.error = FAILED;
+        } finally {
+          if (request === this.dayRequest) this.dayBusy = false;
+        }
+      },
+
+      async search() {
+        const request = this.searchRequest;
+        const { tz } = JSON.parse(request);
+        this.searching = true;
+        this.error = "";
+        try {
+          const spans = await this.compute(request);
+          this.limit = 40;
+          this.opened = {};
+          // Large and never edited, so keep Vue from tracking every field.
+          this.found = Vue.markRaw({ request, tz, spans, windows: joinWindows(spans, tz) });
+        } catch (error) {
+          console.error(error);
+          this.found = null;
+          this.error = FAILED;
+        } finally {
+          this.searching = false;
+        }
+      },
+
+      async findPlace() {
+        this.finding = true;
+        this.placeError = "";
+        this.matches = [];
+        try {
+          // Usage policy: https://operations.osmfoundation.org/policies/nominatim/
+          const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(this.query)}&format=json&limit=5`;
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          this.matches = await response.json();
+          if (!this.matches.length) this.placeError = "No place found with that name. Try another spelling, or enter the coordinates below.";
+        } catch (error) {
+          console.error(error);
+          this.placeError = "Place search needs an internet connection. You can enter the coordinates below instead.";
+        } finally {
+          this.finding = false;
+        }
+      },
+      choosePlace(match) {
+        Object.assign(this.settings, { place: match.display_name, lat: Number(match.lat), lon: Number(match.lon) });
+        this.matches = [];
+        this.query = "";
+      },
+
+      downloadCsv() {
+        const { spans, tz } = this.found;
+        const moment = (jd) => {
+          const time = localTime(jd, tz);
+          return `${isoDate(time)} ${clock(time)}`;
+        };
+        const rows = [
+          ["Begin Time", "End Time", "Nakshatra", "Yoga", "Karana", "Uday Tithi", "True Tithi", "Lagna", "Chandra Rashi", "Surya Rashi"],
+          ...spans.map(({ begin, end, panchanga: p }) => [
+            moment(begin.jd_utc), moment(end.jd_utc),
+            ...[p.nakshatra, p.yoga, p.karana, p.uday_tithi, p.true_tithi, p.lagna, p.chandra_rashi, p.surya_rashi].map(label),
+          ]),
+        ];
+        const csv = rows.map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n") + "\n";
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        link.download = "muhurta.csv";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      },
+
+      async checkData() {
+        try {
+          await engineReady();
+          this.showDataWarning = !Number(await window.isSwiephAvailable());
+        } catch (error) {
+          console.error(error);
+        }
+      },
+    },
+
+    mounted() {
+      this.checkData();
+    },
+  });
+
+  window.app = app.mount("#app");
+})();

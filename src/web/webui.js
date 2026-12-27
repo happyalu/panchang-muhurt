@@ -1,6 +1,8 @@
 // Stands in for the script that the desktop version gets from webui: provides
 // the same two functions, but runs the engine in a worker in this page.
 (() => {
+  window.isWebVersion = true;
+
   const worker = new Worker("worker.js");
   const pending = new Map();
   let nextId = 0;

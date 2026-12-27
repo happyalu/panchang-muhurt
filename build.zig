@@ -175,7 +175,10 @@ fn addWebStep(b: *std.Build, swisseph_src: *std.Build.Dependency) void {
     const web_step = b.step("web", "Build the browser version into zig-out/web");
     const files = [_]struct { std.Build.LazyPath, []const u8 }{
         .{ engine.getEmittedBin(), "web/engine.wasm" },
-        .{ b.path("src/ui/panchang.html"), "web/index.html" },
+        .{ b.path("src/ui/index.html"), "web/index.html" },
+        .{ b.path("src/ui/style.css"), "web/style.css" },
+        .{ b.path("src/ui/app.js"), "web/app.js" },
+        .{ b.path("src/ui/vendor/vue.js"), "web/vue.js" },
         // The page loads webui.js; here it is replaced by the WebAssembly bridge.
         .{ b.path("src/web/webui.js"), "web/webui.js" },
         .{ b.path("src/web/worker.js"), "web/worker.js" },
