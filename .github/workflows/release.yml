@@ -15,3 +15,35 @@ jobs:
     with:
       create_universal_app: true
       upload_release: true
+
+  publish-web:
+    name: Publish Web Version
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build
+        run: zig build web
+
+      - name: Upload Site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: zig-out/web
+
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5
