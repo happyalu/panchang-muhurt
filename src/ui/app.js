@@ -5,14 +5,16 @@
   const NAKSHATRAS = "Ashwini,Bharani,Krittika,Rohini,Mrigashira,Ardra,Punarvasu,Pushya,Ashlesha,Magha,Purva Phalguni,Uttara Phalguni,Hasta,Chitra,Swati,Vishakha,Anuradha,Jyeshtha,Moola,Purva Ashadha,Uttara Ashadha,Shravana,Dhanishtha,Shatabhisha,Purva Bhadrapada,Uttara Bhadrapada,Revati".split(",");
   const RASHIS = "Aries,Taurus,Gemini,Cancer,Leo,Virgo,Libra,Scorpio,Sagittarius,Capricorn,Aquarius,Pisces".split(",");
   const YOGAS = "Vishkambha,Priti,Ayushman,Saubhagya,Shobhana,Atiganda,Sukarma,Dhriti,Shoola,Ganda,Vriddhi,Dhruva,Vyaghata,Harshana,Vajra,Siddhi,Vyatipata,Variyan,Parigha,Shiva,Siddha,Sadhya,Shubha,Shukla,Brahma,Indra,Vaidhriti".split(",");
+  // Traditionally inauspicious, so avoided unless someone chooses otherwise.
+  const BAD_YOGAS = ["Vishkambha", "Atiganda", "Shoola", "Ganda", "Vyaghata", "Vajra", "Vyatipata", "Parigha", "Vaidhriti"];
   const WARAS = ["raviwara", "somawara", "mangalawara", "budhawara", "guruwara", "shukrawara", "shaniwara"];
 
   // Engine names that need more than capital letters and spaces.
   const LABELS = {
     preeti: "Priti", vishaka: "Vishakha", mool: "Moola", shatabisha: "Shatabhisha",
     krakacha_yoga: "Krakacha yoga", rikta_tithi: "Rikta tithi", sthir_karana: "Sthira karana",
-    vishti_karana: "Vishti karana", prohibited_yoga: "Yoga you never use", bad_tarabala: "Weak tarabala",
-    prohibited_nakshatra: "Nakshatra you never use", bad_chandrabala: "Weak chandrabala",
+    vishti_karana: "Vishti karana", prohibited_yoga: "Yoga to avoid", bad_tarabala: "Weak tarabala",
+    prohibited_nakshatra: "Nakshatra to avoid", bad_chandrabala: "Weak chandrabala",
     nakshatra_vish_ghati: "Visha ghati", nakshatra_ushna_ghati: "Ushna ghati",
     sun_in_jup_sign: "Sun in Jupiter’s sign", bad_lagna: "Lagna type you avoid", ekargala: "Ekargala",
   };
@@ -40,7 +42,7 @@
   const defaultFilters = () => ({
     rules: RULES.filter((rule) => rule.on).map((rule) => rule.key),
     natalNakshatras: [], natalRashis: [], houses: [4, 8, 12],
-    neverNakshatras: [], neverYogas: [],
+    neverNakshatras: [], neverYogas: BAD_YOGAS.map((name) => YOGAS.indexOf(name)),
   });
   const defaultSettings = () => ({ place: "Pune, India", lat: 18.5204, lon: 73.8567, tz: 5.5, ...defaultFilters() });
 
