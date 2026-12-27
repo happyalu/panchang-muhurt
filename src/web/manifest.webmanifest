@@ -1,0 +1,16 @@
+{
+  "name": "Panchanga and Muhurta",
+  "short_name": "Panchanga",
+  "description": "Daily panchanga and a search for good muhurtas",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b2452",
+  "theme_color": "#1b2452",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

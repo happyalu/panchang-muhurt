@@ -182,9 +182,11 @@ fn addWebStep(b: *std.Build, swisseph_src: *std.Build.Dependency) void {
         // The page loads webui.js; here it is replaced by the WebAssembly bridge.
         .{ b.path("src/web/webui.js"), "web/webui.js" },
         .{ b.path("src/web/worker.js"), "web/worker.js" },
-        // Moon and planets, 1800 to 2399.
-        .{ swisseph_src.path("ephe/semo_18.se1"), "web/ephe/semo_18.se1" },
-        .{ swisseph_src.path("ephe/sepl_18.se1"), "web/ephe/sepl_18.se1" },
+        // Installing and offline use. worker.js downloads the ephemeris files.
+        .{ b.path("src/web/sw.js"), "web/sw.js" },
+        .{ b.path("src/web/manifest.webmanifest"), "web/manifest.webmanifest" },
+        .{ b.path("src/web/icon-192.png"), "web/icon-192.png" },
+        .{ b.path("src/web/icon-512.png"), "web/icon-512.png" },
     };
     for (files) |file| {
         web_step.dependOn(&b.addInstallFile(file[0], file[1]).step);

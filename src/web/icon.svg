@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Moon beside the rising sun. icon-192.png and icon-512.png are made from this. -->
+  <rect width="512" height="512" fill="#1b2452" />
+  <path d="M112 322a144 144 0 0 1 288 0z" fill="#f2a93b" />
+  <path d="M92 350h328" stroke="#f2a93b" stroke-width="16" stroke-linecap="round" />
+  <path d="M286 92a66 66 0 1 0 62 90 54 54 0 1 1-62-90z" fill="#eef1f6" />
+</svg>

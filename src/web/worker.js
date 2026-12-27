@@ -1,6 +1,18 @@
 // Runs engine.wasm. The engine reads its data with ordinary C file calls,
 // which arrive here as WASI calls and are answered from memory.
-const EPHE_FILES = ["ephe/semo_18.se1", "ephe/sepl_18.se1"];
+
+// Moon and planets, 1800 to 2399, from the same commit as in build.zig.zon.
+// They are downloaded once, checked, and then kept on the device.
+const EPHE_COMMIT = "3729404271ed525b82f517c7dabcd1a25cd6e644";
+const EPHE_SOURCES = [
+  `https://raw.githubusercontent.com/aloistr/swisseph/${EPHE_COMMIT}/ephe/`,
+  `https://cdn.jsdelivr.net/gh/aloistr/swisseph@${EPHE_COMMIT}/ephe/`,
+];
+const EPHE_FILES = {
+  "semo_18.se1": "sha256-7PpU2/W8C1qbw+BO0oYpqCHphiXqyuOPQHBZO7oOKYA=",
+  "sepl_18.se1": "sha256-C35Bbjwb6eag3R1xHa5/doV5Og598T92NjpJPcJ7bqE=",
+};
+const EPHE_CACHE = `ephemeris-${EPHE_COMMIT}`;
 
 const OK = 0, EBADF = 8, EINVAL = 28, ENOENT = 44, ENOSYS = 52;
 const ROOT_FD = 3;
@@ -107,13 +119,33 @@ async function download(path) {
   return response.arrayBuffer();
 }
 
+async function downloadEphemeris(name, integrity) {
+  // Not available when the page is served over plain HTTP.
+  const cache = await self.caches?.open(EPHE_CACHE).catch(() => undefined);
+  const saved = await cache?.match(EPHE_SOURCES[0] + name);
+  if (saved) return saved.arrayBuffer();
+
+  let failure;
+  for (const source of EPHE_SOURCES) {
+    try {
+      const response = await fetch(source + name, { integrity });
+      if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
+      await cache?.put(EPHE_SOURCES[0] + name, response.clone()).catch(() => {});
+      return await response.arrayBuffer();
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
 async function load() {
   const [module] = await Promise.all([
     download("engine.wasm").then((code) => WebAssembly.compile(code)),
     // Without its data the engine still works, but is less accurate.
-    ...EPHE_FILES.map((path) =>
-      download(path).then(
-        (data) => files.set(path, new Uint8Array(data)),
+    ...Object.entries(EPHE_FILES).map(([name, integrity]) =>
+      downloadEphemeris(name, integrity).then(
+        (data) => files.set(`ephe/${name}`, new Uint8Array(data)),
         (error) => console.warn("Ephemeris data not loaded:", error),
       ),
     ),

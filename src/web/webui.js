@@ -3,6 +3,12 @@
 (() => {
   window.isWebVersion = true;
 
+  const addLink = (rel, href) => document.head.append(Object.assign(document.createElement("link"), { rel, href }));
+  addLink("manifest", "manifest.webmanifest");
+  addLink("icon", "icon-192.png");
+  addLink("apple-touch-icon", "icon-192.png");
+  navigator.serviceWorker?.register("sw.js").catch((error) => console.warn("Offline use is not available:", error));
+
   const worker = new Worker("worker.js");
   const pending = new Map();
   let nextId = 0;
