@@ -35,6 +35,12 @@ jobs:
           zig build -Dtarget=x86_64-windows -Doptimize=safe
           rm zig-out/bin/panchang-muhurt.pdb
 
+      - name: Test
+        run: |
+          # The tests need the Swiss Ephemeris data, which zig fetches with the C sources.
+          export SE_EPHE_PATH="$(dirname "$(find "$PWD/zig-pkg" -path '*/ephe/semo_18.se1')")"
+          zig build test --summary all
+
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
