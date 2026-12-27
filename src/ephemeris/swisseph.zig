@@ -52,7 +52,8 @@ pub const Swe = struct {
     pub fn init(ephe_path: []const u8) !@This() {
         // set path to the ephemeris files and initialize swieph.
         var buf: [c.AS_MAXCH]u8 = @splat(0);
-        const ephe_path_z = try std.fmt.bufPrintSentinel(&buf, "{s}", .{ephe_path}, 0);
+        // swisseph cannot use longer paths; fall back to its default location.
+        const ephe_path_z: [:0]const u8 = std.fmt.bufPrintSentinel(&buf, "{s}", .{ephe_path}, 0) catch "";
         c.swe_set_ephe_path(ephe_path_z);
 
         // set sidereal mode with Lahiri Ayanamsh

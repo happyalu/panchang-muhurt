@@ -5,6 +5,8 @@ const time = @import("../time.zig");
 pub const Planet = enum { sun, mercury, venus, mars, jupiter, saturn, moon, rahu, ketu };
 pub const Position = struct { lon: f64, speed: f64 };
 const lon_precision = 1.0 / 3600000.00;
+// One millisecond, in days. A Julian day stored as f64 resolves about 0.04 ms.
+const jd_precision = 1.0 / 86400000.0;
 
 const PositionType = enum {
     asc,
@@ -88,7 +90,50 @@ pub fn Ephemeris(comptime T: type) type {
             }
         }
 
+        // Time of the first crossing of cross_lon after jd_start.
         pub fn getCrossing(self: Self, cross_lon: f64, jd_start: f64, ctx: PositionContext) !f64 {
+            const estimate = self.newtonCrossing(cross_lon, jd_start, ctx);
+            if (ctx.ptype != .asc) return estimate;
+
+            // At high latitudes the speed of the ascendant varies so much that
+            // Newton steps may never settle, or may settle on another day.
+            if (estimate) |jd| {
+                if (jd >= jd_start and jd <= jd_start + 1.0) return jd;
+            } else |_| {}
+            return self.bisectAscendantCrossing(cross_lon, jd_start, ctx);
+        }
+
+        fn bisectAscendantCrossing(self: Self, cross_lon: f64, jd_start: f64, ctx: PositionContext) !f64 {
+            const start_lon = (try self.getPosition(ctx, jd_start)).lon;
+            const target = @mod(cross_lon - start_lon, 360.0);
+
+            // Step forward one minute at a time until the target is passed.
+            const step = 1.0 / 1440.0;
+            var lo = jd_start;
+            var bracket_lon = start_lon;
+            var travelled: f64 = 0;
+            while (true) {
+                if (lo > jd_start + 1.0) return error.CalcFailure;
+                const lon = (try self.getPosition(ctx, lo + step)).lon;
+                const moved = circularDifference(lon, bracket_lon);
+                // Inside the polar circles the ascendant can jump or run backwards.
+                if (moved < 0) return error.CalcFailure;
+                if (travelled + moved >= target) break;
+                travelled += moved;
+                lo += step;
+                bracket_lon = lon;
+            }
+
+            var hi = lo + step;
+            while (hi - lo > jd_precision) {
+                const mid = lo + (hi - lo) / 2.0;
+                const moved = circularDifference((try self.getPosition(ctx, mid)).lon, bracket_lon);
+                if (travelled + moved >= target) hi = mid else lo = mid;
+            }
+            return hi;
+        }
+
+        fn newtonCrossing(self: Self, cross_lon: f64, jd_start: f64, ctx: PositionContext) !f64 {
             // get the current position and iteratively find the time for next crossing.
             var jd = jd_start;
             var pos = try self.getPosition(ctx, jd);
@@ -100,10 +145,13 @@ pub fn Ephemeris(comptime T: type) type {
             //std.debug.print("pos: {d}  lon: {d}  diff: {d}\n", .{ pos.lon, cross_lon, diff });
             var iters: i32 = 0;
             while (!std.math.approxEqAbs(f64, diff, 0, lon_precision)) : (iters += 1) {
-                if (iters > 1000) return error.CalcFailure;
+                if (iters > 100) return error.CalcFailure;
                 // the current speed is pos.speed, and we need to cover a distance of diff; therefore time taken would be t = dist/speed
                 const t = (diff / speed);
                 jd += t;
+                // At high latitudes the ascendant moves so fast that lon_precision
+                // is finer than a Julian day can express, so also stop on time.
+                if (@abs(t) < jd_precision) break;
                 pos = try self.getPosition(ctx, jd);
                 diff = circularDifference(cross_lon, pos.lon);
                 speed = pos.speed;
@@ -212,4 +260,21 @@ test "split position" {
         //std.debug.print(".idx = {d}, .jd_start={d}, .jd_end={d}\n", .{ p.idx, p.jd_start, p.jd_end });
     }
     try testing.expectEqual(8, idx);
+}
+
+test "ascendant crossings at high latitude" {
+    const x = try Swe.init("");
+    defer x.deinit();
+
+    const jd = time.Time.fromTimestamp(.{ .y = 2026, .m = 3, .d = 20 }).jdn();
+    for ([_]f64{ 60.17, 64.13, 66.0, -64.0 }) |lat| {
+        const ctx = PositionContext{ .ptype = .asc, .lat = lat, .lon = -21.9 };
+        for (0..12) |rashi| {
+            const cross_lon: f64 = @floatFromInt(rashi * 30);
+            const crossing = try x.getCrossing(cross_lon, jd, ctx);
+            try testing.expect(crossing >= jd and crossing <= jd + 1.0);
+            const pos = try x.getPosition(ctx, crossing);
+            try testing.expectApproxEqAbs(0, circularDifference(cross_lon, pos.lon), 0.001);
+        }
+    }
 }

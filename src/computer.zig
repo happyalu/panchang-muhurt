@@ -93,13 +93,13 @@ pub fn Computer(T: type) type {
             for (self.spans.items) |item| {
                 //std.debug.print("{any}\n", .{item});
 
-                if (item.end.jdn() < self.comp_opts.begin.jdn() or std.math.approxEqAbs(f64, item.end.jdn(), self.comp_opts.begin.jdn(), 1.0 / 86400.0)) {
+                if (item.end.jdn() < self.comp_opts.begin.jdn() or std.math.approxEqAbs(f64, item.end.jdn(), self.comp_opts.begin.jdn(), 2.0 / 86400.0)) {
                     continue;
                 }
 
                 //std.debug.print("{d}  -- {d}\n", .{ item.begin.jdn(), self.comp_opts.end.jdn() });
 
-                if (item.begin.jdn() > self.comp_opts.end.jdn() or std.math.approxEqAbs(f64, item.begin.jdn(), self.comp_opts.end.jdn(), 1.0 / 86400.0)) {
+                if (item.begin.jdn() > self.comp_opts.end.jdn() or std.math.approxEqAbs(f64, item.begin.jdn(), self.comp_opts.end.jdn(), 2.0 / 86400.0)) {
                     continue;
                 }
 
@@ -146,8 +146,7 @@ pub fn Computer(T: type) type {
 
                 prev_sunrise = next_sunrise;
 
-                const dow = @as(u4, time.Time.fromJdn(prev_sunrise.?, 0).dayOfWeek());
-                prev_wara = @enumFromInt(@mod(1 + dow, 7));
+                prev_wara = @enumFromInt(time.Time.fromJdn(prev_sunrise.?, opts.begin.tz).dayOfWeek());
                 prev_tithi = try self.getTithi(prev_sunrise.?);
 
                 jd = next_sunrise + 0.5;
@@ -292,6 +291,18 @@ pub fn Computer(T: type) type {
     };
 }
 
+fn expectEvents(expected: []const event.Span, actual: []const event.Span) !void {
+    try testing.expectEqual(expected.len, actual.len);
+
+    const tolerance = 2.0 / 86400.0;
+    for (expected, actual) |e, a| {
+        errdefer std.debug.print("expected {f} - {f}, found {f} - {f}\n", .{ e.begin, e.end, a.begin, a.end });
+        try testing.expectEqualDeep(e.event, a.event);
+        try testing.expectApproxEqAbs(e.begin.jdn(), a.begin.jdn(), tolerance);
+        try testing.expectApproxEqAbs(e.end.jdn(), a.end.jdn(), tolerance);
+    }
+}
+
 test "wara events" {
     const eph = try ephemeris.Swe.init("");
     defer eph.deinit();
@@ -326,12 +337,7 @@ test "wara events" {
         },
     };
 
-    try testing.expectEqual(truth.len, comp.events.items.len);
-
-    for (truth, comp.events.items) |e, a| {
-        try testing.expectApproxEqRel(e.begin.jdn(), a.begin.jdn(), 1.0 / 86400.0);
-        try testing.expectEqualDeep(e.event, a.event);
-    }
+    try expectEvents(truth, comp.events.items);
 }
 
 test "tithi events" {
@@ -375,12 +381,7 @@ test "tithi events" {
         },
     };
 
-    try testing.expectEqual(truth.len, comp.events.items.len);
-
-    for (truth, comp.events.items) |e, a| {
-        try testing.expectApproxEqRel(e.begin.jdn(), a.begin.jdn(), 1.0 / 86400.0);
-        try testing.expectEqualDeep(e.event, a.event);
-    }
+    try expectEvents(truth, comp.events.items);
 }
 
 test "yoga events" {
@@ -414,12 +415,7 @@ test "yoga events" {
         },
     };
 
-    try testing.expectEqual(truth.len, comp.events.items.len);
-
-    for (truth, comp.events.items) |e, a| {
-        try testing.expectApproxEqRel(e.begin.jdn(), a.begin.jdn(), 1.0 / 86400.0);
-        try testing.expectEqualDeep(e.event, a.event);
-    }
+    try expectEvents(truth, comp.events.items);
 }
 
 test "nakshatra events" {
@@ -468,12 +464,7 @@ test "nakshatra events" {
         },
     };
 
-    try testing.expectEqual(truth.len, comp.events.items.len);
-
-    for (truth, comp.events.items) |e, a| {
-        try testing.expectApproxEqRel(e.begin.jdn(), a.begin.jdn(), 1.0 / 86400.0);
-        try testing.expectEqualDeep(e.event, a.event);
-    }
+    try expectEvents(truth, comp.events.items);
 }
 
 test "ekargala events" {
@@ -491,18 +482,13 @@ test "ekargala events" {
 
     const truth = &[_]event.Span{
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 12, .mm = 33, .ss = 34, .tz = 5.5 }),
+            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 10, .ss = 0, .tz = 5.5 }),
+            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 20, .hh = 5, .mm = 14, .ss = 1, .tz = 5.5 }),
             .event = .{ .ekargala = .{ .ekargala = .uttara_ashadha } },
         },
     };
 
-    try testing.expectEqual(truth.len, comp.events.items.len);
-
-    for (truth, comp.events.items) |e, a| {
-        try testing.expectApproxEqRel(e.begin.jdn(), a.begin.jdn(), 1.0 / 86400.0);
-        try testing.expectEqualDeep(e.event, a.event);
-    }
+    try expectEvents(truth, comp.events.items);
 }
 
 test "surya rashi events" {
@@ -531,12 +517,7 @@ test "surya rashi events" {
         },
     };
 
-    try testing.expectEqual(truth.len, comp.events.items.len);
-
-    for (truth, comp.events.items) |e, a| {
-        try testing.expectApproxEqRel(e.begin.jdn(), a.begin.jdn(), 1.0 / 86400.0);
-        try testing.expectEqualDeep(e.event, a.event);
-    }
+    try expectEvents(truth, comp.events.items);
 }
 
 test "chandra rashi events" {
@@ -570,12 +551,7 @@ test "chandra rashi events" {
         },
     };
 
-    try testing.expectEqual(truth.len, comp.events.items.len);
-
-    for (truth, comp.events.items) |e, a| {
-        try testing.expectApproxEqRel(e.begin.jdn(), a.begin.jdn(), 1.0 / 86400.0);
-        try testing.expectEqualDeep(e.event, a.event);
-    }
+    try expectEvents(truth, comp.events.items);
 }
 
 test "lagna events" {
@@ -599,35 +575,54 @@ test "lagna events" {
     const truth = &[_]event.Span{
         .{
             .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 18, .ss = 22, .tz = 5.5 }),
+            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 55, .ss = 24, .tz = 5.5 }),
             .event = .{ .lagna = .{ .rashi = .pisces } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 18, .ss = 22, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 2, .mm = 19, .ss = 40, .tz = 5.5 }),
+            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 55, .ss = 24, .tz = 5.5 }),
+            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 2, .mm = 39, .ss = 17, .tz = 5.5 }),
             .event = .{ .lagna = .{ .rashi = .aries } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 2, .mm = 19, .ss = 40, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 4, .mm = 12, .ss = 2, .tz = 5.5 }),
+            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 2, .mm = 39, .ss = 17, .tz = 5.5 }),
+            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 4, .mm = 39, .ss = 24, .tz = 5.5 }),
             .event = .{ .lagna = .{ .rashi = .taurus } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 4, .mm = 12, .ss = 2, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 2, .ss = 40, .tz = 5.5 }),
+            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 4, .mm = 39, .ss = 24, .tz = 5.5 }),
+            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 51, .ss = 56, .tz = 5.5 }),
             .event = .{ .lagna = .{ .rashi = .gemini } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 2, .ss = 40, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 8, .mm = 0, .ss = 2, .tz = 5.5 }),
+            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 51, .ss = 56, .tz = 5.5 }),
+            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 9, .mm = 4, .ss = 47, .tz = 5.5 }),
             .event = .{ .lagna = .{ .rashi = .cancer } },
         },
     };
 
-    try testing.expectEqual(truth.len, comp.events.items.len);
+    try expectEvents(truth, comp.events.items);
+}
 
-    for (truth, comp.events.items) |e, a| {
-        try testing.expectApproxEqRel(e.begin.jdn(), a.begin.jdn(), 1.0 / 86400.0);
-        try testing.expectEqualDeep(e.event, a.event);
+test "wara follows the local date in every timezone" {
+    const City = struct { lat: f64, lon: f64, tz: f64 };
+    const cities = [_]City{
+        .{ .lat = 18.52, .lon = 73.85, .tz = 5.5 }, // Pune
+        .{ .lat = 40.71, .lon = -74.0, .tz = -5 }, // New York
+        .{ .lat = 34.05, .lon = -118.24, .tz = -8 }, // Los Angeles
+        .{ .lat = -36.85, .lon = 174.76, .tz = 13 }, // Auckland
+        .{ .lat = 64.13, .lon = -21.9, .tz = 0 }, // Reykjavik
+    };
+    for (cities) |city| {
+        const eph = try ephemeris.Swe.init("");
+        defer eph.deinit();
+        var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+        defer comp.deinit();
+
+        // 14 January 2026 is a Wednesday.
+        const date = time.Time.fromTimestamp(.{ .y = 2026, .m = 1, .d = 14, .tz = city.tz });
+        try comp.compute(.{ .begin = date, .end = date, .lat = city.lat, .lon = city.lon });
+        for (try comp.results(.{})) |span| {
+            try testing.expectEqual(.budhawara, span.panchanga.wara);
+        }
     }
 }

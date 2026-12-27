@@ -103,8 +103,18 @@ pub fn apply(alloc: std.mem.Allocator, events: []Span, out: *std.ArrayList(panch
         try times.put(alloc, @as(i64, @intFromFloat(e.end.jdn() * 86400.0)), {});
     }
 
-    const keys = times.keys();
-    std.mem.sort(i64, keys, {}, std.sort.asc(i64));
+    const all_keys = times.keys();
+    std.mem.sort(i64, all_keys, {}, std.sort.asc(i64));
+
+    // Boundaries that coincide can be computed a fraction of a second apart and
+    // land on neighbouring seconds. Merge them to avoid one-second spans.
+    var kept: usize = 1;
+    for (all_keys[1..]) |key| {
+        if (key - all_keys[kept - 1] <= 1) continue;
+        all_keys[kept] = key;
+        kept += 1;
+    }
+    const keys = all_keys[0..kept];
 
     var i: usize = 0;
     while (i < keys.len - 1) : (i += 1) {
@@ -126,7 +136,7 @@ pub fn apply(alloc: std.mem.Allocator, events: []Span, out: *std.ArrayList(panch
 
     for (out.items) |*item| {
         for (events) |e| {
-            if ((std.math.approxEqAbs(f64, item.begin.jdn(), e.begin.jdn(), 1.0 / 86400.0) or item.begin.jdn() >= e.begin.jdn()) and
+            if ((std.math.approxEqAbs(f64, item.begin.jdn(), e.begin.jdn(), 2.0 / 86400.0) or item.begin.jdn() >= e.begin.jdn()) and
                 (std.math.approxEqAbs(f64, item.end.jdn(), e.end.jdn(), 1.0 / 86400.0) or (item.end.jdn() <= e.end.jdn())))
             {
                 e.event.apply(&item.panchanga);

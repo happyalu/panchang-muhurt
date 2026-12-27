@@ -29,8 +29,12 @@ pub const Time = struct {
         return self.jd_utc;
     }
 
+    /// Day of the week of the local civil date, with Sunday = 0.
     pub fn dayOfWeek(self: *const @This()) u3 {
-        return @intFromFloat(@mod(self.jd_utc + 1, 7));
+        // Julian days start at noon, and day 0 was a Monday. Shift by half a
+        // day so that the weekday changes at local midnight.
+        const jd_local = self.jd_utc + (self.tz / 24.0);
+        return @intFromFloat(@mod(@floor(jd_local + 0.5) + 1, 7));
     }
 
     pub fn format(self: *const Time, writer: *std.Io.Writer) std.Io.Writer.Error!void {
@@ -43,16 +47,10 @@ pub const Time = struct {
 
         if (self.tz == 0.0) return;
 
-        try writer.print("Z", .{});
+        const tz_minutes: u32 = @intFromFloat(@round(@abs(self.tz) * 60));
+        const sign: u8 = if (self.tz < 0) '-' else '+';
 
-        if (self.tz > 0) {
-            try writer.print("+", .{});
-        }
-
-        const tz_hh: u4 = @intFromFloat(@trunc(self.tz));
-        const tz_mm: u6 = @intFromFloat(@trunc(@mod(self.tz * 60, 60)));
-
-        try writer.print("{d:0>2}:{d:0>2}", .{ tz_hh, tz_mm });
+        try writer.print("Z{c}{d:0>2}:{d:0>2}", .{ sign, tz_minutes / 60, tz_minutes % 60 });
     }
 };
 
@@ -87,7 +85,8 @@ fn getJdn(ts: Timestamp) f64 {
 }
 
 fn getTimestamp(jd: f64) Timestamp {
-    const q = jd + 0.5;
+    // Add half a millisecond so that rounding noise cannot show 07:20:00 as 07:19:59.
+    const q = jd + 0.5 + 0.0005 / 86400.0;
     const z = @floor(q);
     const w = @trunc((z - 1867216.25) / 36524.25);
     const x = @trunc(w / 4.0);
@@ -131,4 +130,19 @@ test "time" {
     // test january, since jdn treats that and february differently.
     const dt3 = Time.fromTimestamp(.{ .y = 2025, .m = 1, .d = 15, .hh = 10, .mm = 45, .ss = 20, .tz = 5.5 });
     try testing.expectFmt("2025-01-15T10:45:20Z+05:30", "{f}", .{dt3});
+}
+
+test "negative timezone" {
+    const dt = Time.fromTimestamp(.{ .y = 2026, .m = 1, .d = 14, .hh = 7, .mm = 20, .tz = -3.5 });
+    try testing.expectFmt("2026-01-14T07:20:00Z-03:30", "{f}", .{dt});
+}
+
+test "day of week uses the local date" {
+    // 14 January 2026 is a Wednesday, whatever the timezone or time of day.
+    for ([_]f64{ -11, -8, -5, 0, 5.5, 13 }) |tz| {
+        for ([_]u5{ 0, 7, 12, 23 }) |hour| {
+            const dt = Time.fromTimestamp(.{ .y = 2026, .m = 1, .d = 14, .hh = hour, .mm = 30, .tz = tz });
+            try testing.expectEqual(3, dt.dayOfWeek());
+        }
+    }
 }

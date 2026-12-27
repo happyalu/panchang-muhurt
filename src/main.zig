@@ -5,18 +5,16 @@ var muhurt_window: webui = undefined;
 
 var alloc: std.mem.Allocator = undefined;
 
-var binary_path_buf: [255]u8 = undefined;
-var binary_path: []const u8 = undefined;
+// Folder that may contain the Swiss Ephemeris data files.
+var ephe_path: []const u8 = undefined;
 
 pub fn main(init: std.process.Init) !void {
     alloc = init.gpa;
 
     const exe_path = try std.process.executableDirPathAlloc(init.io, alloc);
-    const ephe_path = try std.fs.path.join(alloc, &[_][]const u8{ exe_path, "ephe" });
-    std.mem.copyForwards(u8, &binary_path_buf, ephe_path);
-    binary_path = binary_path_buf[0..ephe_path.len];
-    alloc.free(exe_path);
-    alloc.free(ephe_path);
+    defer alloc.free(exe_path);
+    ephe_path = try std.fs.path.join(alloc, &[_][]const u8{ exe_path, "ephe" });
+    defer alloc.free(ephe_path);
 
     panchang_window = try webui.newWindow();
     muhurt_window = try webui.newWindow();
@@ -33,7 +31,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn isSwiephAvailable(e: *webui.Event) void {
-    const eph = ephemeris.Swe.init(binary_path) catch {
+    const eph = ephemeris.Swe.init(ephe_path) catch {
         return e.returnBool(false);
     };
     defer eph.deinit();
@@ -58,9 +56,9 @@ fn getPanchangaWrapped(input_json: [:0]const u8, sb: *std.Io.Writer) !void {
 
     const date_str = input.value.start_date;
     var parts = std.mem.splitAny(u8, date_str, "-");
-    const year_str = parts.next() orelse return;
-    const month_str = parts.next() orelse return;
-    const day_str = parts.next() orelse return;
+    const year_str = parts.next() orelse return error.InvalidDate;
+    const month_str = parts.next() orelse return error.InvalidDate;
+    const day_str = parts.next() orelse return error.InvalidDate;
 
     const year = try std.fmt.parseInt(i32, year_str, 10);
     const month = try std.fmt.parseInt(u4, month_str, 10);
@@ -68,7 +66,7 @@ fn getPanchangaWrapped(input_json: [:0]const u8, sb: *std.Io.Writer) !void {
 
     const d1 = time.Time.fromTimestamp(.{ .y = year, .m = month, .d = day, .tz = input.value.tz });
 
-    const eph = try ephemeris.Swe.init(binary_path);
+    const eph = try ephemeris.Swe.init(ephe_path);
     defer eph.deinit();
 
     var comp = computer.Computer(ephemeris.Swe).init(eph, alloc);
@@ -84,9 +82,9 @@ fn getPanchangaWrapped(input_json: [:0]const u8, sb: *std.Io.Writer) !void {
 
     const end_date_str = input.value.end_date;
     parts = std.mem.splitAny(u8, end_date_str, "-");
-    const end_year_str = parts.next() orelse return;
-    const end_month_str = parts.next() orelse return;
-    const end_day_str = parts.next() orelse return;
+    const end_year_str = parts.next() orelse return error.InvalidDate;
+    const end_month_str = parts.next() orelse return error.InvalidDate;
+    const end_day_str = parts.next() orelse return error.InvalidDate;
 
     const end_year = try std.fmt.parseInt(i32, end_year_str, 10);
     const end_month = try std.fmt.parseInt(u4, end_month_str, 10);
