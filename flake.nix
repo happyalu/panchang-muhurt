@@ -34,7 +34,6 @@
             name = "panchang-muhurt";
             buildInputs = with pkgs; [
               zig
-              awscli
             ];
 
             shellHook = ''
