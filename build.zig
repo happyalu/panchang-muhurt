@@ -15,7 +15,7 @@ pub fn build(b: *std.Build) void {
     });
     swisseph_module.addCSourceFiles(.{
         .root = swisseph_src_path,
-        .files = &.{ "swedate.c", "swehouse.c", "swejpl.c", "swemmoon.c", "swemplan.c", "sweph.c", "swephlib.c", "swecl.c", "swehel.c" },
+        .files = &swisseph_files,
     });
 
     swisseph_module.addIncludePath(swisseph_src_path);
@@ -91,6 +91,8 @@ pub fn build(b: *std.Build) void {
         }
     }
 
+    addWebStep(b, swisseph_src);
+
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
 
@@ -134,4 +136,54 @@ pub fn build(b: *std.Build) void {
         builder.addRule(.{ .builtin = .switch_case_ordering }, .{});
         break :step builder.build();
     });
+}
+
+const swisseph_files = [_][]const u8{ "swedate.c", "swehouse.c", "swejpl.c", "swemmoon.c", "swemplan.c", "sweph.c", "swephlib.c", "swecl.c", "swehel.c" };
+
+// Builds the browser version into zig-out/web. Serve that folder over HTTP.
+fn addWebStep(b: *std.Build, swisseph_src: *std.Build.Dependency) void {
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+
+    const swisseph_c = b.addTranslateC(.{
+        .root_source_file = swisseph_src.path("swephexp.h"),
+        .target = target,
+        .optimize = .fast,
+    });
+    swisseph_c.addIncludePath(swisseph_src.path(""));
+
+    const module = b.createModule(.{
+        .root_source_file = b.path("src/wasm.zig"),
+        .target = target,
+        .optimize = .fast,
+        .link_libc = true,
+        .strip = true,
+    });
+    module.addImport("swisseph_c", swisseph_c.createModule());
+    module.addIncludePath(swisseph_src.path(""));
+    module.addCSourceFiles(.{
+        .root = swisseph_src.path(""),
+        .files = &swisseph_files,
+        // Leave out swe_get_library_path, which needs dladdr.
+        .flags = &.{"-DNO_SWE_GLP"},
+    });
+
+    const engine = b.addExecutable(.{ .name = "engine", .root_module = module });
+    engine.entry = .disabled;
+    engine.rdynamic = true;
+    engine.wasi_exec_model = .reactor;
+
+    const web_step = b.step("web", "Build the browser version into zig-out/web");
+    const files = [_]struct { std.Build.LazyPath, []const u8 }{
+        .{ engine.getEmittedBin(), "web/engine.wasm" },
+        .{ b.path("src/ui/panchang.html"), "web/index.html" },
+        // The page loads webui.js; here it is replaced by the WebAssembly bridge.
+        .{ b.path("src/web/webui.js"), "web/webui.js" },
+        .{ b.path("src/web/worker.js"), "web/worker.js" },
+        // Moon and planets, 1800 to 2399.
+        .{ swisseph_src.path("ephe/semo_18.se1"), "web/ephe/semo_18.se1" },
+        .{ swisseph_src.path("ephe/sepl_18.se1"), "web/ephe/sepl_18.se1" },
+    };
+    for (files) |file| {
+        web_step.dependOn(&b.addInstallFile(file[0], file[1]).step);
+    }
 }
