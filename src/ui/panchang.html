@@ -203,7 +203,7 @@
             <!-- Sticky Error Alert -->
             <v-alert
               v-if="showError"
-              type="danger"
+              type="error"
               dismissible
               class="sticky-alert"
               transition="slide-y-transition"
@@ -366,6 +366,7 @@
                           color="info"
                           small
                           @click="goToPreviousDay"
+                          :disabled="!isFormValid || loadingData"
                           block
                         >
                           <v-icon left>fa-solid fa-chevron-left</v-icon>
@@ -373,7 +374,13 @@
                         </v-btn>
                       </v-col>
                       <v-col cols="6" class="d-flex justify-start pl-1">
-                        <v-btn color="info" small @click="goToNextDay" block>
+                        <v-btn
+                          color="info"
+                          small
+                          @click="goToNextDay"
+                          :disabled="!isFormValid || loadingData"
+                          block
+                        >
                           Next Day
                           <v-icon right>fa-solid fa-chevron-right</v-icon>
                         </v-btn>
@@ -841,6 +848,12 @@
     </div>
 
     <script>
+      // YYYY-MM-DD in the user's own timezone (toISOString would use UTC).
+      function localIsoDate(date) {
+        const pad = (num) => String(num).padStart(2, "0");
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+      }
+
       new Vue({
         el: "#app",
         vuetify: new Vuetify(),
@@ -851,14 +864,14 @@
           foundPlaceName: "",
           activeTab: 0,
 
-          selectedDate: new Date().toISOString().substr(0, 10), // Default to today's date
+          selectedDate: localIsoDate(new Date()), // Default to today's date
           dateMenu: false,
 
-          startDate: new Date().toISOString().substr(0, 10), // Default to today's date
+          startDate: localIsoDate(new Date()), // Default to today's date
           startDateMenu: false,
-          endDate: new Date(new Date().setMonth(new Date().getMonth() + 1))
-            .toISOString()
-            .substr(0, 10), // Default to 1 month from now
+          endDate: localIsoDate(
+            new Date(new Date().setMonth(new Date().getMonth() + 1)),
+          ), // Default to 1 month from now
           endDateMenu: false,
           maxResults: 100,
 
@@ -871,6 +884,7 @@
           },
           loadingData: false,
           panchangaData: {},
+          muhurtaData: [],
           panchangaLoaded: false,
           muhurtaLoaded: false,
           fetchAttempted: false, // To show message only after an attempt
@@ -1059,7 +1073,8 @@
           },
           updateDateAndFetch(daysOffset) {
             const currentDate = new Date(this.selectedDate);
-            currentDate.setDate(currentDate.getDate() + daysOffset);
+            // selectedDate parses as midnight UTC, so step in UTC as well.
+            currentDate.setUTCDate(currentDate.getUTCDate() + daysOffset);
             this.selectedDate = currentDate.toISOString().substr(0, 10);
             this.fetchAstroData(0); // Automatically fetch data for the new date
           },
@@ -1094,7 +1109,8 @@
 
             // Extract hours, minutes, seconds from fractional day
             let dayFraction = day % 1;
-            let totalSeconds = Math.floor(dayFraction * 86400);
+            // Round: a Julian day is only accurate to a fraction of a second.
+            let totalSeconds = Math.round(dayFraction * 86400);
             let hours = Math.floor(totalSeconds / 3600);
             let minutes = Math.floor((totalSeconds % 3600) / 60);
             let seconds = totalSeconds % 60;
@@ -1209,7 +1225,7 @@
             this.panchangaLoaded = false;
             this.muhurtaLoaded = false;
             this.fetchAttempted = false;
-            this.loadingData = true;
+            this.showError = false;
 
             if (!this.isFormValid) {
               this.panchangaLoaded = false;
@@ -1217,9 +1233,11 @@
               return; // Stop if form is not valid
             }
 
-            console.log("here");
+            this.loadingData = true;
             this.panchangaData = {};
-            console.log(this.panchangaData);
+
+            // The user may switch tabs before the response arrives.
+            const requestedTab = this.activeTab;
 
             var startDate = 0;
             if (this.activeTab == 0) {
@@ -1261,26 +1279,27 @@
 
             console.log(inputs);
 
-            getPanchanga(JSON.stringify(inputs)).then((response) => {
-              this.fetchAttempted = true;
-              this.loadingData = false;
-              console.log(response);
-              resp = JSON.parse(response);
-              if (resp.err) {
-                console.log(resp.err);
-                this.showError = true;
-              } else {
-                console.log("here2" + resp.data);
-                if (this.activeTab == 0) {
+            getPanchanga(JSON.stringify(inputs))
+              .then((response) => {
+                const resp = JSON.parse(response);
+                if (resp.err) {
+                  this.showError = true;
+                } else if (requestedTab == 0) {
                   this.panchangaData = resp.data;
                   this.panchangaLoaded = true;
-                }
-                if (this.activeTab == 1) {
+                } else {
                   this.muhurtaData = resp.data;
                   this.muhurtaLoaded = true;
                 }
-              }
-            });
+              })
+              .catch((error) => {
+                console.error("Error computing panchanga:", error);
+                this.showError = true;
+              })
+              .finally(() => {
+                this.fetchAttempted = true;
+                this.loadingData = false;
+              });
 
             // Log selected Nakshatras and Rashis for backend integration
             //console.log("Selected Nakshatras:", this.selectedNakshatras);
