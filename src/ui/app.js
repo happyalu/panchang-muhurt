@@ -31,8 +31,9 @@
     { key: "no_dvi_lagna", label: "Dual lagna" },
   ];
 
+  // The five limbs of the panchanga, then the rashis.
   const LIMBS = [
-    ["true_tithi", "Tithi"], ["nakshatra", "Nakshatra"], ["yoga", "Yoga"], ["karana", "Karana"],
+    ["wara", "Wara"], ["true_tithi", "Tithi"], ["nakshatra", "Nakshatra"], ["yoga", "Yoga"], ["karana", "Karana"],
     ["lagna", "Lagna"], ["chandra_rashi", "Moon"], ["surya_rashi", "Sun"],
   ];
 
@@ -141,7 +142,7 @@
 
     const isClear = (panchanga) => !Object.values(panchanga.dosha).some(Boolean);
     const rows = [row("status", "Clear", isClear, (clear) => ({ clear, name: clear ? "Clear" : "Has a dosha", label: "" }))];
-    for (const [key, name] of LIMBS.slice(0, 5)) {
+    for (const [key, name] of LIMBS.slice(0, 6)) {
       rows.push(row(key, name, (panchanga) => panchanga[key], (value) => ({
         label: label(value), short: key === "lagna" ? label(value).slice(0, 3) : "",
       })));
@@ -495,10 +496,10 @@
           return `${isoDate(time)} ${clock(time)}`;
         };
         const rows = [
-          ["Begin Time", "End Time", "Nakshatra", "Yoga", "Karana", "Uday Tithi", "True Tithi", "Lagna", "Chandra Rashi", "Surya Rashi"],
+          ["Begin Time", "End Time", "Wara", "Nakshatra", "Yoga", "Karana", "Uday Tithi", "True Tithi", "Lagna", "Chandra Rashi", "Surya Rashi"],
           ...spans.map(({ begin, end, panchanga: p }) => [
             moment(begin.jd_utc), moment(end.jd_utc),
-            ...[p.nakshatra, p.yoga, p.karana, p.uday_tithi, p.true_tithi, p.lagna, p.chandra_rashi, p.surya_rashi].map(label),
+            ...[p.wara, p.nakshatra, p.yoga, p.karana, p.uday_tithi, p.true_tithi, p.lagna, p.chandra_rashi, p.surya_rashi].map(label),
           ]),
         ];
         const csv = rows.map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n") + "\n";
