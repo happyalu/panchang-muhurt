@@ -27,8 +27,15 @@ pub fn build(b: *std.Build) void {
         .root_module = swisseph_module,
     });
 
-    swisseph_lib.installHeader(swisseph_src.path("swephexp.h"), "swephexp.h");
-    swisseph_lib.installHeader(swisseph_src.path("sweodef.h"), "sweodef.h");
+    // Zig bindings for the C header, imported as "swisseph_c".
+    const swisseph_c = b.addTranslateC(.{
+        .root_source_file = swisseph_src.path("swephexp.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    swisseph_c.addIncludePath(swisseph_src_path);
+    const swisseph_c_module = swisseph_c.createModule();
+    swisseph_c_module.linkLibrary(swisseph_lib);
 
     const zig_webui_enableTLS = false;
     const zig_webui_isStatic = true;
@@ -44,19 +51,21 @@ pub fn build(b: *std.Build) void {
     // Build executable.
     const exe = b.addExecutable(.{
         .name = "panchang-muhurt",
-        .root_source_file = b.path("src/main.zig"),
-        .target = target,
-        .optimize = optimize,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/main.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
         .linkage = if (target.result.abi == .musl) .static else .dynamic,
     });
 
     // Don't show the console window when running on Windows.
-    if (target.result.isMinGW()) {
-        exe.subsystem = .Windows;
+    if (target.result.os.tag == .windows) {
+        exe.subsystem = .windows;
     }
 
     exe.root_module.addImport("webui", zig_webui.module("webui"));
-    exe.linkLibrary(swisseph_lib);
+    exe.root_module.addImport("swisseph_c", swisseph_c_module);
     b.installArtifact(exe);
 
     if (target.result.os.tag == .macos) {
@@ -72,28 +81,33 @@ pub fn build(b: *std.Build) void {
                 .@"enable-webui-log" = zig_webui_enableTLS,
                 .verbose = .err,
             }).artifact("webui");
-            webui_c_lib.addSystemFrameworkPath(macos_sdk_path.path(b, "System/Library/Frameworks"));
-            webui_c_lib.addSystemIncludePath(macos_sdk_path.path(b, "usr/include"));
-            webui_c_lib.addLibraryPath(macos_sdk_path.path(b, "usr/lib"));
+            webui_c_lib.root_module.addSystemFrameworkPath(macos_sdk_path.path(b, "System/Library/Frameworks"));
+            webui_c_lib.root_module.addSystemIncludePath(macos_sdk_path.path(b, "usr/include"));
+            webui_c_lib.root_module.addLibraryPath(macos_sdk_path.path(b, "usr/lib"));
 
-            exe.addSystemFrameworkPath(macos_sdk_path.path(b, "System/Library/Frameworks"));
-            exe.addSystemIncludePath(macos_sdk_path.path(b, "usr/include"));
-            exe.addLibraryPath(macos_sdk_path.path(b, "usr/lib"));
+            exe.root_module.addSystemFrameworkPath(macos_sdk_path.path(b, "System/Library/Frameworks"));
+            exe.root_module.addSystemIncludePath(macos_sdk_path.path(b, "usr/include"));
+            exe.root_module.addLibraryPath(macos_sdk_path.path(b, "usr/lib"));
         }
     }
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
 
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
+    run_cmd.addPassthruArgs();
 
     const run_step = b.step("run", "Run the app");
     run_step.dependOn(&run_cmd.step);
 
-    const exe_unit_tests = b.addTest(.{ .root_source_file = b.path("src/tests.zig") });
-    exe_unit_tests.linkLibrary(swisseph_lib);
+    const exe_unit_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    exe_unit_tests.root_module.addImport("swisseph_c", swisseph_c_module);
+    exe_unit_tests.root_module.addImport("webui", zig_webui.module("webui"));
 
     const run_exe_unit_tests = b.addRunArtifact(exe_unit_tests);
 

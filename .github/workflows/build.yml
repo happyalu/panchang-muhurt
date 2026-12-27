@@ -26,13 +26,13 @@ jobs:
       - name: Setup Zig
         uses: mlugg/setup-zig@v2
         with:
-          version: 0.14.1
+          version: 0.17.1
 
       - name: Build
         run: |
-          zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe
+          zig build -Dtarget=x86_64-linux-musl -Doptimize=safe
           mv zig-out/bin/panchang-muhurt zig-out/bin/panchang-muhurt-linux
-          zig build -Dtarget=x86_64-windows -Doptimize=ReleaseSafe
+          zig build -Dtarget=x86_64-windows -Doptimize=safe
           rm zig-out/bin/panchang-muhurt.pdb
 
       - name: Upload Artifact
@@ -57,13 +57,13 @@ jobs:
       - name: Install Zig
         uses: mlugg/setup-zig@v2
         with:
-          version: 0.14.1
+          version: 0.17.1
 
       - name: Build
         run: |
-          zig build -Dtarget=x86_64-macos -Doptimize=ReleaseSafe
+          zig build -Dtarget=x86_64-macos -Doptimize=safe
           mv zig-out/bin/panchang-muhurt zig-out/bin/panchang-muhurt-x86_64
-          zig build -Dtarget=aarch64-macos -Doptimize=ReleaseSafe
+          zig build -Dtarget=aarch64-macos -Doptimize=safe
           mv zig-out/bin/panchang-muhurt zig-out/bin/panchang-muhurt-aarch64
           lipo -create zig-out/bin/panchang-muhurt-x86_64 zig-out/bin/panchang-muhurt-aarch64 -output zig-out/bin/panchang-muhurt-macos
 

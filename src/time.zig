@@ -33,10 +33,7 @@ pub const Time = struct {
         return @intFromFloat(@mod(self.jd_utc + 1, 7));
     }
 
-    pub fn format(self: *const Time, comptime fmt: []const u8, options: std.fmt.FormatOptions, writer: anytype) !void {
-        _ = fmt;
-        _ = options;
-
+    pub fn format(self: *const Time, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         // subtract timezone (hours) to convert to local time.
         const jd_local = self.jd_utc + (self.tz / 24.0);
 
@@ -129,9 +126,9 @@ test "time" {
     const dt2 = Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 15, .hh = 10, .mm = 45, .ss = 20, .tz = 5.5 });
     try testing.expectApproxEqRel(2460871.7189814816, dt2.jdn(), tolerance_microsecond);
     try testing.expectEqual(dt2.tz, 5.5);
-    try testing.expectFmt("2025-07-15T10:45:20Z+05:30", "{any}", .{dt2});
+    try testing.expectFmt("2025-07-15T10:45:20Z+05:30", "{f}", .{dt2});
 
     // test january, since jdn treats that and february differently.
     const dt3 = Time.fromTimestamp(.{ .y = 2025, .m = 1, .d = 15, .hh = 10, .mm = 45, .ss = 20, .tz = 5.5 });
-    try testing.expectFmt("2025-01-15T10:45:20Z+05:30", "{any}", .{dt3});
+    try testing.expectFmt("2025-01-15T10:45:20Z+05:30", "{f}", .{dt3});
 }

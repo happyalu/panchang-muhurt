@@ -11,7 +11,7 @@ Precompiled binaries are available on the [Releases](https://github.com/happyalu
 
 # Building
 
-To build this from source, use the zig toolchain. (Tested with 0.14.1).
+To build this from source, use the zig toolchain. (Tested with 0.17.1).
 
 ``` sh
 zig build run

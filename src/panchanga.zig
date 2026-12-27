@@ -275,7 +275,7 @@ pub const Panchanga = struct {
 
         // chandrabala computation
         {
-            var houses = std.bit_set.IntegerBitSet(12).initEmpty();
+            var houses = std.bit_set.Integer(12).empty;
             for (options.bad_chandrabala_houses) |h| {
                 houses.set(h - 1);
             }

@@ -33,17 +33,17 @@ pub fn Computer(T: type) type {
             return .{
                 .alloc = alloc,
                 .eph = eph,
-                .events = .init(alloc),
-                .spans = .init(alloc),
-                .spans_buf = .init(alloc),
+                .events = .empty,
+                .spans = .empty,
+                .spans_buf = .empty,
                 .comp_opts = .{ .begin = time.Time.fromJdn(0, 0), .end = time.Time.fromJdn(0, 0) },
             };
         }
 
         pub fn deinit(self: *Self) void {
-            self.events.deinit();
-            self.spans.deinit();
-            self.spans_buf.deinit();
+            self.events.deinit(self.alloc);
+            self.spans.deinit(self.alloc);
+            self.spans_buf.deinit(self.alloc);
         }
 
         fn getTithi(self: Self, jd: f64) !panchanga.Tithi {
@@ -110,9 +110,10 @@ pub fn Computer(T: type) type {
 
                 var is_valid = true;
 
-                inline for (std.meta.fields(@TypeOf(d))) |field| {
-                    if (field.type == bool) {
-                        const value = @field(d, field.name);
+                const dosha_info = @typeInfo(@TypeOf(d)).@"struct";
+                inline for (dosha_info.field_names, dosha_info.field_types) |field_name, field_type| {
+                    if (field_type == bool) {
+                        const value = @field(d, field_name);
                         if (value) {
                             is_valid = false;
                             break;
@@ -121,7 +122,7 @@ pub fn Computer(T: type) type {
                 }
 
                 if (!filter_opts.remove_dushit or is_valid) {
-                    try self.spans_buf.append(x);
+                    try self.spans_buf.append(self.alloc, x);
                 }
             }
             return self.spans_buf.items;
@@ -136,7 +137,7 @@ pub fn Computer(T: type) type {
             while (jd < opts.end.jdn()) {
                 const next_sunrise = try self.eph.getNextSunrise(jd, opts.lon, opts.lat);
                 if (prev_sunrise) |p| {
-                    try self.events.append(.{
+                    try self.events.append(self.alloc, .{
                         .begin = time.Time.fromJdn(p, opts.begin.tz),
                         .end = time.Time.fromJdn(next_sunrise, opts.begin.tz),
                         .event = .{ .wara = .{ .wara = prev_wara, .tithi = prev_tithi } },
@@ -163,7 +164,7 @@ pub fn Computer(T: type) type {
                 const cur_tithi: panchanga.Tithi = @enumFromInt(@as(u5, @intFromFloat(e.idx / 2)));
                 const cur_karana = panchanga.Karana.fromIdx(@as(u6, @intFromFloat(e.idx)));
 
-                try self.events.append(
+                try self.events.append(self.alloc, 
                     .{
                         .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
                         .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
@@ -179,7 +180,7 @@ pub fn Computer(T: type) type {
             while (try iter.next()) |e| {
                 const cur_yoga: panchanga.Yoga = @enumFromInt(@as(u5, @intFromFloat(e.idx)));
 
-                try self.events.append(.{
+                try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
                     .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
                     .event = .{ .yoga = event.Yoga{ .yoga = cur_yoga } },
@@ -197,7 +198,7 @@ pub fn Computer(T: type) type {
                 const cur_nakshatra: panchanga.Nakshatra = @enumFromInt(@as(u5, @intFromFloat(e.idx)));
                 if (e.jd_end < opts.begin.jdn()) continue;
 
-                try self.events.append(.{
+                try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
                     .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
                     .event = .{ .nakshatra = event.Nakshatra{ .nakshatra = cur_nakshatra } },
@@ -210,7 +211,7 @@ pub fn Computer(T: type) type {
                 {
                     const cur_vish_begin = e.jd_start + (cur_ghati_map.vish[0] * cur_ghati_dur);
                     const cur_vish_end = e.jd_start + (cur_ghati_map.vish[1] * cur_ghati_dur);
-                    try self.events.append(.{
+                    try self.events.append(self.alloc, .{
                         .begin = time.Time.fromJdn(cur_vish_begin, opts.begin.tz),
                         .end = time.Time.fromJdn(cur_vish_end, opts.begin.tz),
                         .event = .{ .nakshatra = event.Nakshatra{ .vish_ghati = true } },
@@ -220,7 +221,7 @@ pub fn Computer(T: type) type {
                 {
                     const cur_ushna_begin = e.jd_start + (cur_ghati_map.ushna[0] * cur_ghati_dur);
                     const cur_ushna_end = e.jd_start + (cur_ghati_map.ushna[1] * cur_ghati_dur);
-                    try self.events.append(.{
+                    try self.events.append(self.alloc, .{
                         .begin = time.Time.fromJdn(cur_ushna_begin, opts.begin.tz),
                         .end = time.Time.fromJdn(cur_ushna_end, opts.begin.tz),
                         .event = .{ .nakshatra = event.Nakshatra{ .ushna_ghati = true } },
@@ -239,7 +240,7 @@ pub fn Computer(T: type) type {
 
                 const cur_ekargala: panchanga.Nakshatra = @enumFromInt(@as(u5, @intFromFloat(ekargala_idx)));
 
-                try self.events.append(.{
+                try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
                     .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
                     .event = .{ .ekargala = .{ .ekargala = cur_ekargala } },
@@ -253,7 +254,7 @@ pub fn Computer(T: type) type {
             while (try iter.next()) |e| {
                 const cur_rashi: panchanga.Rashi = @enumFromInt(@as(u4, @intFromFloat(e.idx)));
 
-                try self.events.append(.{
+                try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
                     .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
                     .event = .{ .rashi = .{ .surya = cur_rashi } },
@@ -267,7 +268,7 @@ pub fn Computer(T: type) type {
             while (try iter.next()) |e| {
                 const cur_rashi: panchanga.Rashi = @enumFromInt(@as(u4, @intFromFloat(e.idx)));
 
-                try self.events.append(.{
+                try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
                     .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
                     .event = .{ .rashi = .{ .chandra = cur_rashi } },
@@ -281,7 +282,7 @@ pub fn Computer(T: type) type {
             while (try iter.next()) |e| {
                 const cur_rashi: panchanga.Rashi = @enumFromInt(@as(u4, @intFromFloat(e.idx)));
 
-                try self.events.append(.{
+                try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
                     .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
                     .event = .{ .lagna = .{ .rashi = cur_rashi } },

@@ -173,17 +173,17 @@ test "getCrossing" {
 
     var buf: [255]u8 = undefined;
 
-    try testing.expectEqualStrings("2025-07-26T15:52:19Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon }), 5.5)}));
-    try testing.expectEqualStrings("2025-08-17T01:44:29Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-08-04T11:42:55Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon_minus_sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-08-14T13:11:39Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon_plus_sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-07-23T07:57:57Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .asc, .lat = pune_lat, .lon = pune_lon }), 5.5)}));
+    try testing.expectEqualStrings("2025-07-26T15:52:19Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-17T01:44:29Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-04T11:42:55Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon_minus_sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-14T13:11:39Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon_plus_sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-07-23T07:57:57Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .asc, .lat = pune_lat, .lon = pune_lon }), 5.5)}));
 
-    try testing.expectEqualStrings("2025-08-14T09:06:04Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon }), 5.5)}));
-    try testing.expectEqualStrings("2026-04-14T09:24:18Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-07-25T00:41:48Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon_minus_sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-08-06T07:17:00Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon_plus_sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-07-23T23:44:38Z+05:30", try std.fmt.bufPrint(&buf, "{s}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .asc, .lat = pune_lat, .lon = pune_lon }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-14T09:06:04Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon }), 5.5)}));
+    try testing.expectEqualStrings("2026-04-14T09:24:18Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-07-25T00:41:48Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon_minus_sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-06T07:17:00Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon_plus_sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-07-23T23:44:38Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .asc, .lat = pune_lat, .lon = pune_lon }), 5.5)}));
 }
 
 test "split position" {

@@ -8,25 +8,20 @@ var alloc: std.mem.Allocator = undefined;
 var binary_path_buf: [255]u8 = undefined;
 var binary_path: []const u8 = undefined;
 
-pub fn main() !void {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    defer {
-        _ = gpa.deinit();
-    }
+pub fn main(init: std.process.Init) !void {
+    alloc = init.gpa;
 
-    alloc = gpa.allocator();
-
-    const exe_path = try std.fs.selfExeDirPathAlloc(alloc);
+    const exe_path = try std.process.executableDirPathAlloc(init.io, alloc);
     const ephe_path = try std.fs.path.join(alloc, &[_][]const u8{ exe_path, "ephe" });
     std.mem.copyForwards(u8, &binary_path_buf, ephe_path);
     binary_path = binary_path_buf[0..ephe_path.len];
     alloc.free(exe_path);
     alloc.free(ephe_path);
 
-    panchang_window = webui.newWindow();
-    muhurt_window = webui.newWindow();
+    panchang_window = try webui.newWindow();
+    muhurt_window = try webui.newWindow();
 
-    var win = webui.newWindow();
+    var win = try webui.newWindow();
     _ = try win.binding("getPanchanga", getPanchanga);
     _ = try win.binding("isSwiephAvailable", isSwiephAvailable);
     //_ = try win.showBrowser(panchang_html, .AnyBrowser);
@@ -56,7 +51,7 @@ const UserInput = struct {
     filters: panchanga.DoshaOptions,
 };
 
-fn getPanchangaWrapped(input_json: [:0]const u8, sb: anytype) !void {
+fn getPanchangaWrapped(input_json: [:0]const u8, sb: *std.Io.Writer) !void {
     //std.debug.print("{s}\n", .{input_json});
     const input = try std.json.parseFromSlice(UserInput, alloc, input_json, .{});
     defer input.deinit();
@@ -82,7 +77,7 @@ fn getPanchangaWrapped(input_json: [:0]const u8, sb: anytype) !void {
     if (input.value.mode == 0) {
         try comp.compute(.{ .begin = d1, .end = d1, .lat = input.value.lat, .lon = input.value.lon });
         const p = try comp.results(.{ .remove_dushit = false, .dosha_options = input.value.filters });
-        try std.json.stringify(.{ .data = p, .err = false }, .{}, sb);
+        try std.json.Stringify.value(.{ .data = p, .err = false }, .{}, sb);
         try sb.writeByte(0);
         return;
     }
@@ -109,21 +104,22 @@ fn getPanchangaWrapped(input_json: [:0]const u8, sb: anytype) !void {
     try comp.compute(.{ .begin = s, .end = e, .lat = input.value.lat, .lon = input.value.lon });
     const p = try comp.results(.{ .remove_dushit = true, .dosha_options = input.value.filters });
 
-    try std.json.stringify(.{ .data = p, .err = false }, .{}, sb);
+    try std.json.Stringify.value(.{ .data = p, .err = false }, .{}, sb);
     try sb.writeByte(0);
 }
 
 fn getPanchanga(e: *webui.Event, input_json: [:0]const u8) void {
-    var string = std.ArrayList(u8).init(alloc);
-    defer string.deinit();
+    var output: std.Io.Writer.Allocating = .init(alloc);
+    defer output.deinit();
 
-    getPanchangaWrapped(input_json, string.writer()) catch {
+    getPanchangaWrapped(input_json, &output.writer) catch {
         //std.debug.print("{any}", .{err});
         e.returnString("{\"err\": true}");
         return;
     };
 
-    e.returnString(string.items[0 .. string.items.len - 1 :0]);
+    const json = output.written();
+    e.returnString(json[0 .. json.len - 1 :0]);
 }
 
 const std = @import("std");

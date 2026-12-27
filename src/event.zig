@@ -93,14 +93,14 @@ pub const Lagna = struct {
 pub fn apply(alloc: std.mem.Allocator, events: []Span, out: *std.ArrayList(panchanga.Span)) !void {
     if (events.len == 0) return;
 
-    var times = std.AutoArrayHashMap(i64, void).init(alloc);
-    defer times.deinit();
+    var times: std.array_hash_map.Auto(i64, void) = .empty;
+    defer times.deinit(alloc);
 
     const dt: time.Time = events[0].begin;
 
     for (events) |e| {
-        try times.put(@as(i64, @intFromFloat(e.begin.jdn() * 86400.0)), {});
-        try times.put(@as(i64, @intFromFloat(e.end.jdn() * 86400.0)), {});
+        try times.put(alloc, @as(i64, @intFromFloat(e.begin.jdn() * 86400.0)), {});
+        try times.put(alloc, @as(i64, @intFromFloat(e.end.jdn() * 86400.0)), {});
     }
 
     const keys = times.keys();
@@ -117,7 +117,7 @@ pub fn apply(alloc: std.mem.Allocator, events: []Span, out: *std.ArrayList(panch
         var dt2 = dt;
         dt2.jd_utc = t2;
 
-        try out.append(.{
+        try out.append(alloc, .{
             .begin = dt1,
             .end = dt2,
             .panchanga = .{},

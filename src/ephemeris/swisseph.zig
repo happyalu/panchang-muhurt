@@ -3,9 +3,7 @@
 const std = @import("std");
 const testing = std.testing;
 
-const c = @cImport({
-    @cInclude("swephexp.h");
-});
+const c = @import("swisseph_c");
 
 const ephemeris = @import("ephemeris.zig");
 
@@ -15,7 +13,7 @@ const SweErr = error{
 };
 
 const planet_map = blk: {
-    var map: [@typeInfo(ephemeris.Planet).@"enum".fields.len]c_int = undefined;
+    var map: [@typeInfo(ephemeris.Planet).@"enum".field_names.len]c_int = undefined;
     map[
         @intFromEnum(ephemeris.Planet.sun)
     ] = c.SE_SUN;
@@ -53,8 +51,8 @@ pub const Swe = struct {
 
     pub fn init(ephe_path: []const u8) !@This() {
         // set path to the ephemeris files and initialize swieph.
-        var buf = [_]u8{0} ** c.AS_MAXCH;
-        const ephe_path_z = try std.fmt.bufPrintZ(&buf, "{s}", .{ephe_path});
+        var buf: [c.AS_MAXCH]u8 = @splat(0);
+        const ephe_path_z = try std.fmt.bufPrintSentinel(&buf, "{s}", .{ephe_path}, 0);
         c.swe_set_ephe_path(ephe_path_z);
 
         // set sidereal mode with Lahiri Ayanamsh

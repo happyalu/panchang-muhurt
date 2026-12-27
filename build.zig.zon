@@ -28,7 +28,7 @@
 
     // Tracks the earliest Zig version that the package considers to be a
     // supported use case.
-    .minimum_zig_version = "0.14.1",
+    .minimum_zig_version = "0.17.1",
 
     // This field is optional.
     // Each dependency must either provide a `url` and `hash`, or a `path`.
@@ -37,20 +37,20 @@
     // internet connectivity.
     .dependencies = .{
         .zig_webui = .{
-            .url = "https://github.com/webui-dev/zig-webui/archive/7bac77b09511b612cb653a431da94dbeb4cfae6a.tar.gz",
-            .hash = "zig_webui-2.5.0-beta.4-M4z7zclVAQDqPWXDSPZqTLauq-75FEfI0Sa644Fhk_hS",
+            .url = "https://github.com/webui-dev/zig-webui/archive/5aa0fdcadc30602f71ef8af43b51a48c64927593.tar.gz",
+            .hash = "zig_webui-2.5.1-M4z7zQPkAQB18yC0KO9bdn82u2g-uLEghjxuSQcCuJJM",
         },
         .swisseph = .{
             .url = "https://github.com/aloistr/swisseph/archive/3729404271ed525b82f517c7dabcd1a25cd6e644.tar.gz",
             .hash = "N-V-__8AAMrFqBe2V_M4bP2NwGfgVNQyxsK3ho1orJ49USc1",
         },
         .zlinter = .{
-            .url = "git+https://github.com/kurtwagner/zlinter?ref=0.14.x#d565ab5446201955ddf55ff1dfb791150fe4fc27",
-            .hash = "zlinter-0.0.1-OjQ08ScTCAAZDPkchw9zDZkVIFycO1pD8OSq-hlZgDMz",
+            .url = "git+https://github.com/kurtwagner/zlinter?ref=0.17.x#13c9aa94ce82d060af66f72dc9b69cc3afc0ea3d",
+            .hash = "zlinter-0.0.1-OjQ08b1sFgBvVWCbfIWjwfgKw7zQ9FjKOWOeuZIj6X0z",
         },
         .macos_sdk = .{
-            .url = "https://github.com/joseluisq/macosx-sdks/releases/download/15.5/MacOSX15.5.sdk.tar.xz",
-            .hash = "N-V-__8AAEg0c2TYnl45ERm8qt0B6b-Rretjyf62AnCDkFMl",
+            .url = "https://github.com/joseluisq/macosx-sdks/releases/download/26.1/MacOSX26.1.sdk.tar.xz",
+            .hash = "N-V-__8AAFBTtnWZUuqPMIQIovdduIxr5KabvpcSakI5g23t",
             .lazy = true,
         },
     },
