@@ -36,55 +36,42 @@
           <button class="quiet" @click="showDataWarning = false">Dismiss</button>
         </p>
 
-        <section class="panel">
-          <form class="place" @submit.prevent="findPlace">
-            <label class="field grow">
-              <span>Place</span>
-              <input v-model.trim="query" type="search" autocomplete="off" placeholder="City or town" />
-            </label>
-            <button type="submit" :disabled="!query || finding">{{ finding ? "Finding…" : "Find" }}</button>
-          </form>
+        <details class="setup" :open="setupOpen" @toggle="setupOpen = $event.target.open">
+          <summary>
+            <span class="where">
+              <strong>{{ settings.place || coordinateSummary }}</strong>
+              <span class="dim">{{ setupSummary }}</span>
+            </span>
+            <span class="change">{{ setupOpen ? "Close" : "Change" }}</span>
+          </summary>
 
-          <p v-if="placeError" class="notice bad" role="alert">{{ placeError }}</p>
-          <ul v-if="matches.length" class="matches">
-            <li v-for="match in matches"><button @click="choosePlace(match)">{{ match.display_name }}</button></li>
-            <li class="credit">Places © OpenStreetMap contributors</li>
-          </ul>
+          <div class="setup-body">
+            <form class="place" @submit.prevent="findPlace">
+              <label class="field grow">
+                <span>Place</span>
+                <input v-model.trim="query" type="search" autocomplete="off" placeholder="City or town" />
+              </label>
+              <button type="submit" :disabled="!query || finding">{{ finding ? "Finding…" : "Find" }}</button>
+            </form>
 
-          <details class="coords" :open="coordsOpen" @toggle="coordsOpen = $event.target.open">
-            <summary>
-              <strong>{{ settings.place || "Custom location" }}</strong>
-              <span class="dim">{{ coordinateSummary }}</span>
-            </summary>
+            <p v-if="placeError" class="notice bad" role="alert">{{ placeError }}</p>
+            <ul v-if="matches.length" class="matches">
+              <li v-for="match in matches"><button @click="choosePlace(match)">{{ match.display_name }}</button></li>
+              <li class="credit">Places © OpenStreetMap contributors</li>
+            </ul>
+
             <div class="row">
               <label class="field"><span>Latitude</span><input v-model="settings.lat" type="number" step="any" min="-90" max="90" @input="settings.place = ''" /></label>
               <label class="field"><span>Longitude</span><input v-model="settings.lon" type="number" step="any" min="-180" max="180" @input="settings.place = ''" /></label>
               <label class="field"><span>Hours from UTC</span><input v-model="settings.tz" type="number" step="0.25" min="-12" max="14" /></label>
             </div>
+            <p v-if="!placeValid" class="notice warn" role="status">Enter a latitude, longitude and hours from UTC.</p>
             <p v-if="zoneLooksWrong" class="notice warn" role="status">
               UTC{{ zoneText }} looks wrong for this place. Set the hours from UTC for the dates you are viewing, including summer time.
             </p>
-          </details>
-
-          <div v-if="tab === 'day'" class="row dates">
-            <button class="step" aria-label="Previous day" @click="stepDay(-1)">‹</button>
-            <label class="field grow"><span>Date</span><input v-model="day" type="date" required /></label>
-            <button class="step" aria-label="Next day" @click="stepDay(1)">›</button>
-            <button class="quiet" @click="day = today()">Today</button>
-          </div>
-          <div v-else class="row dates">
-            <label class="field grow"><span>From</span><input v-model="from" type="date" required /></label>
-            <label class="field grow"><span>To</span><input v-model="to" type="date" required /></label>
-          </div>
-
-          <details class="filters">
-            <summary>
-              <strong>Avoid</strong>
-              <span class="dim">{{ filterSummary }}</span>
-            </summary>
 
             <fieldset>
-              <legend>Doshas</legend>
+              <legend>Doshas to avoid</legend>
               <label v-for="rule in rules" class="chip"><input v-model="settings.rules" type="checkbox" :value="rule.key" />{{ rule.label }}</label>
             </fieldset>
 
@@ -110,37 +97,78 @@
             </fieldset>
 
             <button class="quiet" @click="resetFilters">Reset to defaults</button>
-          </details>
+          </div>
+        </details>
 
-          <button v-if="tab === 'search'" class="primary" :disabled="!canSearch || searching" @click="search">
+        <section v-if="tab === 'search'" class="panel">
+          <div class="row dates">
+            <label class="field"><span>From</span><input v-model="from" type="date" required /></label>
+            <label class="field"><span>To</span><input v-model="to" type="date" required /></label>
+          </div>
+          <button class="primary" :disabled="!canSearch || searching" @click="search">
             {{ searching ? "Searching…" : "Find good times" }}
           </button>
+        </section>
+
+        <section v-else class="hero" :class="{ stale: dayBusy }">
+          <div v-if="dayView" class="hero-main">
+            <div>
+              <p class="weekday">{{ dayView.weekday }} <span>{{ dayView.wara }}</span></p>
+              <h2>{{ dayView.date }}</h2>
+              <p class="tithi">{{ dayView.tithi }}</p>
+              <p class="facts">{{ dayView.nakshatra }} nakshatra at sunrise, {{ dayView.sunrise }}</p>
+            </div>
+            <svg class="moon" viewBox="-52 -52 104 104" role="img" :aria-label="'Moon at ' + dayView.tithi">
+              <circle r="50" class="dark" />
+              <path :d="dayView.moon.path" :transform="dayView.moon.flip ? 'scale(-1 1)' : null" class="lit" />
+            </svg>
+          </div>
+          <div class="hero-nav">
+            <button class="step" aria-label="Previous day" @click="stepDay(-1)">‹</button>
+            <input v-model="day" type="date" aria-label="Date" required />
+            <button class="step" aria-label="Next day" @click="stepDay(1)">›</button>
+            <button v-if="day !== today()" @click="day = today()">Today</button>
+          </div>
         </section>
 
         <p v-if="error" class="notice bad" role="alert">{{ error }}</p>
 
         <section v-if="tab === 'day' && dayView" :class="{ stale: dayBusy }">
-          <header class="day-head">
-            <h2>{{ dayView.date }}</h2>
-            <dl>
-              <div><dt>Weekday</dt><dd>{{ dayView.wara }}</dd></div>
-              <div><dt>Sunrise</dt><dd>{{ dayView.sunrise }}</dd></div>
-              <div><dt>Tithi at sunrise</dt><dd>{{ dayView.tithi }}</dd></div>
-            </dl>
-          </header>
+          <h2 class="clear-total">{{ dayView.clear }}</h2>
 
-          <div class="strip" aria-hidden="true">
-            <a v-for="slot in dayView.slots" tabindex="-1" :href="'#slot-' + slot.id" :class="slot.doshas.length ? 'bad' : 'good'" :style="{ flexGrow: slot.length }" :title="slot.time"></a>
+          <!-- The list below says the same in words. -->
+          <div class="timeline" aria-hidden="true">
+            <div class="track-row hours">
+              <span></span>
+              <div class="track"><span v-for="hour in dayView.hours" :style="{ left: hour.at + '%' }">{{ hour.label }}</span></div>
+            </div>
+            <div v-for="row in dayView.rows" class="track-row" :class="row.kind">
+              <span class="row-name">{{ row.label }}</span>
+              <div class="track">
+                <i v-for="hour in dayView.hours" class="tick" :style="{ left: hour.at + '%' }"></i>
+                <div v-for="part in row.parts" class="part-bar" :class="{ clear: part.clear }" :style="{ left: part.at + '%', width: part.width + '%' }" :title="part.title" @click="openSlot(part.slot)">
+                  <span class="full">{{ part.label }}</span><span v-if="part.short" class="short">{{ part.short }}</span>
+                </div>
+                <i v-if="nowAt !== null" class="now" :style="{ left: nowAt + '%' }"></i>
+              </div>
+            </div>
           </div>
-          <p class="legend"><span class="good">Clear</span> <span class="bad">Has a dosha you avoid</span> <span class="dim">Sunrise to sunrise</span></p>
+          <p class="hint">From sunrise to the next sunrise.<template v-if="nowAt !== null"> The gold line is now.</template></p>
 
           <ol class="slots">
-            <li v-for="slot in dayView.slots" :id="'slot-' + slot.id" :class="slot.doshas.length ? 'bad' : 'good'">
-              <h3>{{ slot.time }} <span class="dim">{{ slot.duration }}</span></h3>
-              <p class="doshas">{{ slot.doshas.length ? slot.doshas.join(" · ") : "Clear" }}</p>
-              <dl class="limbs">
-                <div v-for="limb in slot.limbs" :class="{ same: limb.same }"><dt>{{ limb.label }}</dt><dd>{{ limb.value }}</dd></div>
-              </dl>
+            <li v-for="slot in dayView.slots" :key="dayView.request + slot.id" :class="{ good: !slot.doshas.length }">
+              <details :id="'slot-' + slot.id">
+                <summary>
+                  <strong>{{ slot.time }}</strong>
+                  <span v-if="now >= slot.begin && now < slot.end" class="now-tag">Now</span>
+                  <span class="duration">{{ slot.duration }}</span>
+                  <span class="doshas">{{ slot.doshas.join(", ") || "Clear" }}</span>
+                  <span v-if="slot.changes" class="changes">{{ slot.changes }}</span>
+                </summary>
+                <dl class="limbs">
+                  <div v-for="limb in slot.limbs" :class="{ same: limb.same }"><dt>{{ limb.label }}</dt><dd>{{ limb.value }}</dd></div>
+                </dl>
+              </details>
             </li>
           </ol>
         </section>

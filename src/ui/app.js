@@ -95,17 +95,87 @@
     return `${mark(begin)} – ${mark(end)}`;
   }
 
+  const julianNow = () => Date.now() / 86400000 + 2440587.5;
+
+  // The lit part of the Moon, in a circle of radius 50, at the middle of a tithi.
+  function moonShape(tithi, latitude) {
+    const [paksha, number] = tithi.split("_");
+    const waning = paksha === "krishna";
+    let angle = (Number(number) - 0.5) * 12;
+    if (waning) angle = 180 - angle;
+    if (tithi === "pournima") angle = 180;
+    if (tithi === "amavasya") angle = 0;
+    const width = 50 * Math.abs(Math.cos((angle * Math.PI) / 180));
+    return {
+      path: angle ? `M0 -50A50 50 0 0 1 0 50A${width.toFixed(2)} 50 0 0 ${angle > 90 ? 1 : 0} 0 -50Z` : "",
+      // It waxes from the right in the north and from the left in the south.
+      flip: waning !== latitude < 0,
+    };
+  }
+
+  // Lays out a day's spans as rows of bars, placed in percent of the day.
+  function timeline(spans, tz) {
+    const begin = spans[0].begin.jd_utc;
+    const length = spans.at(-1).end.jd_utc - begin;
+    const at = (jd) => ((jd - begin) / length) * 100;
+
+    const row = (kind, name, valueOf, details) => {
+      const parts = [];
+      let last;
+      spans.forEach((span, slot) => {
+        const value = valueOf(span.panchanga);
+        if (parts.length && value === last) {
+          parts.at(-1).end = span.end.jd_utc;
+        } else {
+          parts.push({ slot, begin: span.begin.jd_utc, end: span.end.jd_utc, ...details(value) });
+          last = value;
+        }
+      });
+      for (const part of parts) {
+        part.at = at(part.begin);
+        part.width = at(part.end) - part.at;
+        part.title = `${part.name ?? part.label}, ${clock(localTime(part.begin, tz))} – ${clock(localTime(part.end, tz))}`;
+      }
+      return { kind, label: name, parts };
+    };
+
+    const isClear = (panchanga) => !Object.values(panchanga.dosha).some(Boolean);
+    const rows = [row("status", "Clear", isClear, (clear) => ({ clear, name: clear ? "Clear" : "Has a dosha", label: "" }))];
+    for (const [key, name] of LIMBS.slice(0, 5)) {
+      rows.push(row(key, name, (panchanga) => panchanga[key], (value) => ({
+        label: label(value), short: key === "lagna" ? label(value).slice(0, 3) : "",
+      })));
+    }
+
+    const hours = [];
+    const step = 3 / 24;
+    for (let local = Math.ceil((begin + 0.5 + tz / 24) / step) * step; ; local += step) {
+      const jd = local - 0.5 - tz / 24;
+      if (at(jd) > 97) break;
+      if (at(jd) > 3) hours.push({ at: at(jd), label: clock(localTime(jd, tz)).slice(0, 5) });
+    }
+
+    const clear = spans.reduce((sum, span) => sum + (isClear(span.panchanga) ? span.end.jd_utc - span.begin.jd_utc : 0), 0);
+    return {
+      begin, end: begin + length, rows, hours,
+      clear: clear ? `${durationText(clear)} clear` : "No clear time",
+    };
+  }
+
   // Prepares engine spans for display. Values equal to the previous slot's are marked.
   function describe(spans, tz) {
     return spans.map((span, id) => {
+      const changed = LIMBS.filter(([key]) => id && spans[id - 1].panchanga[key] !== span.panchanga[key]);
       const previous = spans[id - 1]?.panchanga;
       const day = isoDate(vedicDate(span, tz));
       return {
         id,
-        length: span.end.jd_utc - span.begin.jd_utc,
+        begin: span.begin.jd_utc,
+        end: span.end.jd_utc,
         time: timeRange(span.begin.jd_utc, span.end.jd_utc, tz, day),
         duration: durationText(span.end.jd_utc - span.begin.jd_utc),
         doshas: Object.keys(span.panchanga.dosha).filter((key) => span.panchanga.dosha[key]).map(label),
+        changes: changed.map(([key, name]) => `${name} ${label(span.panchanga[key])}`).join(", "),
         limbs: LIMBS.map(([key, name]) => ({
           label: name, value: label(span.panchanga[key]), same: previous?.[key] === span.panchanga[key],
         })),
@@ -157,7 +227,8 @@
         settings: loadSettings(),
         tab: "day",
         day: today(), from: today(), to: today(1),
-        coordsOpen: false,
+        setupOpen: false,
+        now: julianNow(),
         query: "", finding: false, matches: [], placeError: "",
         dayView: null, dayBusy: false,
         found: null, opened: {}, searching: false, order: "date", limit: 40,
@@ -195,6 +266,15 @@
         if (!this.placeValid) return "Enter a latitude, longitude and time zone";
         const { lat, lon } = this.settings;
         return `${Math.abs(lat).toFixed(2)}°${lat < 0 ? "S" : "N"} ${Math.abs(lon).toFixed(2)}°${lon < 0 ? "W" : "E"}, UTC${this.zoneText}`;
+      },
+      setupSummary() {
+        if (!this.placeValid) return "Location needed";
+        const summary = this.filterSummary;
+        return `UTC${this.zoneText} · ${summary === "Nothing" ? "Nothing avoided" : `Avoiding ${summary}`}`;
+      },
+      nowAt() {
+        const { begin, end } = this.dayView;
+        return this.now >= begin && this.now < end ? ((this.now - begin) / (end - begin)) * 100 : null;
       },
       filterSummary() {
         const { rules, natalNakshatras, natalRashis, neverNakshatras, neverYogas } = this.settings;
@@ -271,7 +351,7 @@
       zoneLooksWrong: {
         immediate: true,
         handler(wrong) {
-          if (wrong) this.coordsOpen = true;
+          if (wrong || !this.placeValid) this.setupOpen = true;
         },
       },
       dayRequest: { immediate: true, handler: "scheduleDay" },
@@ -316,6 +396,19 @@
         return response.data;
       },
 
+      dayHeading(date) {
+        const text = (options) => date.toLocaleDateString("en-GB", { ...options, timeZone: "UTC" });
+        return {
+          weekday: text({ weekday: "long" }),
+          date: text({ day: "numeric", month: "long", year: "numeric" }),
+        };
+      },
+      openSlot(id) {
+        const slot = document.getElementById(`slot-${id}`);
+        slot.open = true;
+        slot.scrollIntoView({ block: "center" });
+      },
+
       scheduleDay() {
         clearTimeout(this.dayTimer);
         this.dayTimer = setTimeout(() => this.showDay(), 150);
@@ -332,7 +425,10 @@
           this.error = "";
           this.dayView = {
             request,
-            date: dateText(vedicDate(first, tz)),
+            ...timeline(spans, tz),
+            ...this.dayHeading(vedicDate(first, tz)),
+            nakshatra: label(first.panchanga.nakshatra),
+            moon: moonShape(first.panchanga.uday_tithi, JSON.parse(request).lat),
             wara: label(first.panchanga.wara),
             tithi: label(first.panchanga.uday_tithi),
             sunrise: clock(localTime(first.begin.jd_utc, tz)),
@@ -425,6 +521,7 @@
 
     mounted() {
       this.checkData();
+      setInterval(() => (this.now = julianNow()), 30000);
     },
   });
 
