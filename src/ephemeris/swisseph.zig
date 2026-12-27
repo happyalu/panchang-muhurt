@@ -65,8 +65,9 @@ pub const Swe = struct {
         var result: [6]f64 = undefined;
         var errmsg: [c.AS_MAXCH]u8 = undefined;
         var iflags = c.SEFLG_SWIEPH | c.SEFLG_SIDEREAL;
-        const ignore_param = 0;
-        const retcode = c.swe_calc_ut(ignore_param, c.SE_MOON, iflags, result[0..], &errmsg);
+        // Use a modern date (J2000): the files for other eras are optional.
+        const jd_j2000 = 2451545.0;
+        const retcode = c.swe_calc_ut(jd_j2000, c.SE_MOON, iflags, result[0..], &errmsg);
         const is_swieph_available = retcode > 0 and (retcode & iflags != 0);
 
         if (!is_swieph_available) iflags = c.SEFLG_MOSEPH | c.SEFLG_SIDEREAL;
