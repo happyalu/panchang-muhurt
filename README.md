@@ -6,8 +6,11 @@ This repository contains code for an app that allows exploring the Vedic Panchan
 
 I had taken a short course on [Panchanga and Muhurta](https://www.brhat.in/drashta/course/panchangam25) by Shri [Vedanjanam](https://x.com/VEDANJANAM) ji.. To better understand some of the technical/mathematical concepts, I started implementing some of them here. With the help of feedback from others participating in the course, a more reasonable/usable tool took shape and is checked in here.
 
-# Using prebuilt binaries
-Precompiled binaries are available on the [Releases](https://github.com/happyalu/panchang-muhurt/releases) page.
+# Using it
+
+Open [panchang.happyalu.net](https://panchang.happyalu.net) in a browser, on a phone or computer. After the first visit it also works offline, and it can be installed from the browser's menu. Everything is calculated on your device; only place searches are sent to OpenStreetMap.
+
+Desktop programs are available on the [Releases](https://github.com/happyalu/panchang-muhurt/releases) page.
 
 # Building
 
@@ -15,6 +18,13 @@ To build this from source, use the zig toolchain. (Tested with 0.17.1).
 
 ``` sh
 zig build run
+```
+
+To build the web version, and try it at http://localhost:8000:
+
+``` sh
+zig build web
+python3 -m http.server --directory zig-out/web
 ```
 
 # License
