@@ -6,9 +6,14 @@ const FILES = [
   "manifest.webmanifest", "icon-192.png", "icon-512.png",
 ];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
-});
+// Ask the server whether a file has changed, instead of trusting the browser's
+// own cache: old and new files do not work together.
+const download = (url) => new Request(url, { cache: "no-cache" });
+
+// Replaces all files or, if any of them fails, none.
+const saveCopy = async () => (await caches.open(CACHE)).addAll(FILES.map(download));
+
+self.addEventListener("install", (event) => event.waitUntil(saveCopy().then(() => self.skipWaiting())));
 
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
@@ -16,17 +21,17 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   // Place search and the ephemeris download are left alone.
   if (request.method !== "GET" || new URL(request.url).origin !== location.origin) return;
-  event.respondWith(fromNetworkOrCache(request));
+  const opening = request.mode === "navigate";
+  // The page can also be opened as index.html.
+  event.respondWith(fromNetworkOrCopy(request.url, opening ? "./" : request.url));
+  if (opening) event.waitUntil(saveCopy().catch(() => {}));
 });
 
-async function fromNetworkOrCache(request) {
-  const cache = await caches.open(CACHE);
+async function fromNetworkOrCopy(url, savedAs) {
   try {
-    const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
-    return response;
+    return await fetch(download(url));
   } catch (error) {
-    const saved = await cache.match(request, { ignoreSearch: true });
+    const saved = await caches.match(savedAs, { ignoreSearch: true });
     if (saved) return saved;
     throw error;
   }

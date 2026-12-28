@@ -37,15 +37,15 @@ pub fn build(b: *std.Build) void {
     const swisseph_c_module = swisseph_c.createModule();
     swisseph_c_module.linkLibrary(swisseph_lib);
 
-    const zig_webui_enableTLS = false;
-    const zig_webui_isStatic = true;
+    const webui_enable_tls = false;
+    const webui_is_static = true;
 
     // Use zig-webui as a dependency for the UI.
     const zig_webui = b.dependency("zig_webui", .{
         .target = target,
         .optimize = optimize,
-        .enable_tls = zig_webui_enableTLS,
-        .is_static = zig_webui_isStatic,
+        .enable_tls = webui_enable_tls,
+        .is_static = webui_is_static,
     });
 
     // Build executable.
@@ -76,9 +76,9 @@ pub fn build(b: *std.Build) void {
             const webui_c_lib = zig_webui.builder.dependency("webui", .{
                 .target = target,
                 .optimize = optimize,
-                .dynamic = !zig_webui_isStatic,
-                .@"enable-tls" = zig_webui_enableTLS,
-                .@"enable-webui-log" = zig_webui_enableTLS,
+                .dynamic = !webui_is_static,
+                .@"enable-tls" = webui_enable_tls,
+                .@"enable-webui-log" = webui_enable_tls,
                 .verbose = .err,
             }).artifact("webui");
             webui_c_lib.root_module.addSystemFrameworkPath(macos_sdk_path.path(b, "System/Library/Frameworks"));

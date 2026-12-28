@@ -132,8 +132,8 @@
 
         <section v-if="tab === 'search'" class="panel">
           <div class="row dates">
-            <label class="field"><span>From</span><input v-model="from" type="date" required /></label>
-            <label class="field"><span>To</span><input v-model="to" type="date" required /></label>
+            <label class="field"><span>From</span><input v-model="from" type="date" :min="FIRST_DATE" :max="LAST_DATE" required /></label>
+            <label class="field"><span>To</span><input v-model="to" type="date" :min="FIRST_DATE" :max="LAST_DATE" required /></label>
           </div>
           <button class="primary" :disabled="!canSearch || searching" @click="search">
             {{ searching ? "Searching…" : "Find good times" }}
@@ -156,7 +156,7 @@
           <p v-else-if="dayBusy" class="loading" role="status">Loading…</p>
           <div class="hero-nav">
             <button class="step" aria-label="Previous day" @click="stepDay(-1)">‹</button>
-            <input v-model="day" type="date" aria-label="Date" required />
+            <input v-model="day" type="date" :min="FIRST_DATE" :max="LAST_DATE" aria-label="Date" required />
             <button class="step" aria-label="Next day" @click="stepDay(1)">›</button>
             <button v-if="day !== today()" @click="day = today()">Today</button>
           </div>

@@ -16,8 +16,8 @@ const page_html: [:0]const u8 = blk: {
 
 fn inlined(comptime html: []const u8, comptime tag: []const u8, comptime open: []const u8, comptime content: []const u8, comptime close: []const u8) []const u8 {
     @setEvalBranchQuota(10_000_000);
-    if (std.mem.indexOf(u8, content, "</script") != null) @compileError("inlined file would end its script tag early");
-    const at = std.mem.indexOf(u8, html, tag) orelse @compileError("missing from index.html: " ++ tag);
+    if (std.mem.find(u8, content, "</script") != null) @compileError("inlined file would end its script tag early");
+    const at = std.mem.find(u8, html, tag) orelse @compileError("missing from index.html: " ++ tag);
     return html[0..at] ++ open ++ content ++ close ++ html[at + tag.len ..];
 }
 
@@ -37,7 +37,7 @@ pub fn main(init: std.process.Init) !void {
 
     const exe_path = try std.process.executableDirPathAlloc(io, alloc);
     defer alloc.free(exe_path);
-    ephe_path = try std.fs.path.join(alloc, &[_][]const u8{ exe_path, "ephe" });
+    ephe_path = try std.Io.Dir.path.join(alloc, &[_][]const u8{ exe_path, "ephe" });
     defer alloc.free(ephe_path);
 
     var win = try webui.newWindow();

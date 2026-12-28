@@ -2,6 +2,7 @@ const std = @import("std");
 const testing = std.testing;
 const time = @import("../time.zig");
 const Graha = @import("../panchanga.zig").Graha;
+const Rashi = @import("../panchanga.zig").Rashi;
 const Swe = @import("swisseph.zig").Swe;
 
 pub const Position = struct { lon: f64, speed: f64 };
@@ -36,16 +37,18 @@ fn circularDifference(angle1: f64, angle2: f64) f64 {
 pub const Ephemeris = struct {
     inner: Swe,
 
-    pub fn init(ephe_path: []const u8) !Ephemeris {
-        return .{ .inner = try Swe.init(ephe_path) };
+    pub fn init(ephe_path: []const u8) Ephemeris {
+        return .{ .inner = Swe.init(ephe_path) };
     }
 
     pub fn deinit(self: Ephemeris) void {
         return self.inner.deinit();
     }
 
-    pub fn isMoshierFallback(self: Ephemeris) bool {
-        return self.inner.isMoshierFallback();
+    /// Whether the data files cover this time. If not, positions come from a
+    /// built-in model that is slightly less precise.
+    pub fn hasDataFor(self: Ephemeris, jd: f64) bool {
+        return self.inner.hasDataFor(jd);
     }
 
     pub fn getNextSunrise(self: Ephemeris, jd_start: f64, lon: f64, lat: f64) !f64 {
@@ -170,12 +173,12 @@ pub const Ephemeris = struct {
 
 /// Where a graha is and which way it moves.
 const Motion = struct {
-    rashi: u4,
+    rashi: Rashi,
     retrograde: bool,
 
     fn at(eph: Ephemeris, graha: Graha, jd: f64) !Motion {
         const pos = try eph.getGrahaPosition(graha, jd);
-        return .{ .rashi = @intFromFloat(pos.lon / 30.0), .retrograde = pos.speed < 0 };
+        return .{ .rashi = @fromBackingInt(@intFromFloat(pos.lon / 30.0)), .retrograde = pos.speed < 0 };
     }
 };
 
@@ -187,8 +190,8 @@ const MotionIterator = struct {
     jd: f64,
     stop: f64,
 
-    // Days. A graha other than the Moon takes over a day to cross into a rashi
-    // and back again, so no change can hide between two samples.
+    // Days. A change could only hide between two samples if the graha turned
+    // around twice in that time, and grahas turn weeks apart at the least.
     const step = 0.25;
 
     pub fn next(self: *MotionIterator) !?MotionSpan {
@@ -217,42 +220,36 @@ const MotionIterator = struct {
     }
 };
 
-const PositionSpan = struct { idx: f64, jd_start: f64, jd_end: f64 };
+const PositionSpan = struct { idx: u8, jd_start: f64, jd_end: f64 };
 
 const PositionIterator = struct {
     eph: Ephemeris,
     stop_jd: f64,
     prev_jd: f64,
-    prev_val: ?f64 = null,
-    prev_idx: f64 = 0,
+    prev_idx: ?u8 = null,
     span: f64,
     ctx: PositionContext,
 
     pub fn next(self: *PositionIterator) !?PositionSpan {
         if (self.prev_jd > self.stop_jd) return null;
 
-        if (self.prev_val == null) {
-            const p = try self.eph.getPosition(self.ctx, self.prev_jd);
-            self.prev_val = p.lon;
-            self.prev_idx = @mod(@divTrunc(p.lon, self.span), 360.0 / self.span);
-        }
+        const count: u8 = @intFromFloat(@round(360.0 / self.span));
+        const idx = self.prev_idx orelse blk: {
+            const pos = try self.eph.getPosition(self.ctx, self.prev_jd);
+            break :blk @as(u8, @intFromFloat(pos.lon / self.span)) % count;
+        };
+        const next_idx = (idx + 1) % count;
 
-        const next_val = @mod((1.0 + self.prev_idx) * self.span, 360);
-
-        const p = try self.eph.getCrossing(next_val, self.prev_jd, self.ctx);
-
-        defer {
-            self.prev_jd = p;
-            self.prev_val = next_val;
-            self.prev_idx += 1;
-        }
-
-        return .{ .idx = @mod(self.prev_idx, 360.0 / self.span), .jd_start = self.prev_jd, .jd_end = p };
+        const jd_start = self.prev_jd;
+        const jd_end = try self.eph.getCrossing(@as(f64, @floatFromInt(next_idx)) * self.span, jd_start, self.ctx);
+        self.prev_jd = jd_end;
+        self.prev_idx = next_idx;
+        return .{ .idx = idx, .jd_start = jd_start, .jd_end = jd_end };
     }
 };
 
 test "getCrossing" {
-    const x = try Ephemeris.init("");
+    const x = Ephemeris.init("");
     defer x.deinit();
     const t = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .tz = 5.5 });
     const jd = t.jdn();
@@ -262,27 +259,26 @@ test "getCrossing" {
 
     var buf: [255]u8 = undefined;
 
-    try testing.expectEqualStrings("2025-07-26T15:52:19Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon }), 5.5)}));
-    try testing.expectEqualStrings("2025-08-17T01:44:29Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-08-04T11:42:55Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon_minus_sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-08-14T13:11:39Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon_plus_sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-07-23T07:57:57Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .asc, .lat = pune_lat, .lon = pune_lon }), 5.5)}));
+    try testing.expectEqualStrings("2025-07-26T15:52:19Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-17T01:44:29Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-04T11:42:55Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon_minus_sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-14T13:11:39Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .moon_plus_sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-07-23T07:57:57Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(120, jd, .{ .ptype = .asc, .lat = pune_lat, .lon = pune_lon }), 5.5)}));
 
-    try testing.expectEqualStrings("2025-08-14T09:06:04Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon }), 5.5)}));
-    try testing.expectEqualStrings("2026-04-14T09:24:18Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-07-25T00:41:48Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon_minus_sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-08-06T07:17:00Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon_plus_sun }), 5.5)}));
-    try testing.expectEqualStrings("2025-07-23T23:44:38Z+05:30", try std.fmt.bufPrint(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .asc, .lat = pune_lat, .lon = pune_lon }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-14T09:06:04Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon }), 5.5)}));
+    try testing.expectEqualStrings("2026-04-14T09:24:18Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-07-25T00:41:48Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon_minus_sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-08-06T07:17:00Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .moon_plus_sun }), 5.5)}));
+    try testing.expectEqualStrings("2025-07-23T23:44:38Z+05:30", try std.mem.print(&buf, "{f}", .{time.Time.fromJdn(try x.getCrossing(0, jd, .{ .ptype = .asc, .lat = pune_lat, .lon = pune_lon }), 5.5)}));
 }
 
 test "split position" {
-    const x = try Ephemeris.init("");
+    const x = Ephemeris.init("");
     defer x.deinit();
     const t = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .tz = 5.5 });
     const jd = t.jdn();
 
-    // Find the karana for next 3 days
-
+    // Half tithis over three days.
     const truth = &[_]PositionSpan{
         .{ .idx = 55, .jd_start = 2460879.2708333335, .jd_end = 2460879.4657932227 },
         .{ .idx = 56, .jd_start = 2460879.4657932227, .jd_end = 2460879.9187042895 },
@@ -303,7 +299,7 @@ test "split position" {
 }
 
 test "ascendant crossings at high latitude" {
-    const x = try Ephemeris.init("");
+    const x = Ephemeris.init("");
     defer x.deinit();
 
     const jd = time.Time.fromTimestamp(.{ .y = 2026, .m = 3, .d = 20 }).jdn();
@@ -320,7 +316,7 @@ test "ascendant crossings at high latitude" {
 }
 
 test "splitMotion follows retrograde grahas" {
-    const x = try Ephemeris.init("");
+    const x = Ephemeris.init("");
     defer x.deinit();
 
     const jd_start = time.Time.fromTimestamp(.{ .y = 2025, .m = 1, .d = 1 }).jdn();
@@ -338,10 +334,32 @@ test "splitMotion follows retrograde grahas" {
             var jd = span.jd_start + 1.0 / 86400.0;
             while (jd < span.jd_end - 1.0 / 86400.0) : (jd += 1.0 / 24.0) {
                 const pos = try x.getGrahaPosition(graha, jd);
-                try testing.expectEqual(@floor(pos.lon / 30.0), @as(f64, @floatFromInt(span.motion.rashi)));
+                try testing.expectEqual(@as(Rashi, @fromBackingInt(@intFromFloat(pos.lon / 30.0))), span.motion.rashi);
                 try testing.expectEqual(pos.speed < 0, span.motion.retrograde);
             }
         }
         try testing.expectEqual(jd_stop, expected_start);
+    }
+}
+
+test "splitMotion around a change" {
+    const x = Ephemeris.init("");
+    defer x.deinit();
+
+    // Mercury turns retrograde on 26 February 2026.
+    const jd = time.Time.fromTimestamp(.{ .y = 2026, .m = 2, .d = 26 }).jdn();
+    var iter = x.splitMotion(.mercury, jd, jd + 1);
+    const change = (try iter.next()).?.jd_end;
+
+    for ([_]f64{ -2, -0.001, 0, 0.001, 2 }) |seconds| {
+        const edge = change + seconds / 86400.0;
+        var after = x.splitMotion(.mercury, edge, edge + 1);
+        var span = (try after.next()).?;
+        try testing.expectEqual(edge, span.jd_start);
+        if (!span.motion.retrograde) span = (try after.next()).?;
+        try testing.expect(span.motion.retrograde);
+        try testing.expectApproxEqAbs(@max(edge, change), span.jd_start, 2 * jd_precision);
+        try testing.expectEqual(edge + 1, span.jd_end);
+        try testing.expectEqual(null, try after.next());
     }
 }

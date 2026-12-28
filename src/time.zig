@@ -12,10 +12,23 @@ const Timestamp = struct {
 };
 
 /// Seconds between the start of Julian days and the start of Unix time.
-pub const unix_epoch = 210866760000;
+const unix_epoch = 210866760000;
 
 pub fn jdFromUnix(seconds: i64) f64 {
     return @as(f64, @floatFromInt(seconds + unix_epoch)) / 86400.0;
+}
+
+/// The second that a moment is in.
+pub fn unixFromJd(jd: f64) i64 {
+    return @as(i64, @intFromFloat(jd * 86400.0)) - unix_epoch;
+}
+
+/// Day of the week of the local civil date, with Sunday = 0.
+pub fn dayOfWeek(jd: f64, utc_offset: i32) u3 {
+    // Julian days start at noon, and day 0 was a Monday. Shift by half a
+    // day so that the weekday changes at local midnight.
+    const jd_local = jd + @as(f64, @floatFromInt(utc_offset)) / 86400.0;
+    return @intFromFloat(@mod(@floor(jd_local + 0.5) + 1, 7));
 }
 
 pub const Time = struct {
@@ -36,16 +49,7 @@ pub const Time = struct {
         return self.jd_utc;
     }
 
-    /// Day of the week of the local civil date, with Sunday = 0.
-    pub fn dayOfWeek(self: *const @This()) u3 {
-        // Julian days start at noon, and day 0 was a Monday. Shift by half a
-        // day so that the weekday changes at local midnight.
-        const jd_local = self.jd_utc + (self.tz / 24.0);
-        return @intFromFloat(@mod(@floor(jd_local + 0.5) + 1, 7));
-    }
-
     pub fn format(self: *const Time, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        // subtract timezone (hours) to convert to local time.
         const jd_local = self.jd_utc + (self.tz / 24.0);
 
         const ts = getTimestamp(jd_local);
@@ -149,7 +153,7 @@ test "day of week uses the local date" {
     for ([_]f64{ -11, -8, -5, 0, 5.5, 13 }) |tz| {
         for ([_]u5{ 0, 7, 12, 23 }) |hour| {
             const dt = Time.fromTimestamp(.{ .y = 2026, .m = 1, .d = 14, .hh = hour, .mm = 30, .tz = tz });
-            try testing.expectEqual(3, dt.dayOfWeek());
+            try testing.expectEqual(3, dayOfWeek(dt.jdn(), @intFromFloat(tz * 3600)));
         }
     }
 }

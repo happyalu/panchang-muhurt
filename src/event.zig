@@ -1,5 +1,7 @@
 const std = @import("std");
+const testing = std.testing;
 const panchanga = @import("panchanga.zig");
+const time = @import("time.zig");
 
 /// Something that holds from one Julian day to another, both UTC.
 pub const Span = struct {
@@ -10,129 +12,107 @@ pub const Span = struct {
 
 /// A stretch of time during which the whole panchanga stays the same.
 pub const Block = struct {
-    /// Julian days in whole seconds, UTC.
+    /// Unix time.
     begin: i64,
     end: i64,
     panchanga: panchanga.Panchanga,
 };
 
 pub const Event = union(enum) {
-    wara: Wara,
-    nakshatra: Nakshatra,
-    tithi_karana: TithiKarana,
-    yoga: Yoga,
-    graha: Graha,
-    lagna: Lagna,
-    ekargala: Ekargala,
+    wara: struct { wara: panchanga.Wara, tithi: panchanga.Tithi },
+    tithi_karana: struct { tithi: panchanga.Tithi, karana: panchanga.Karana },
+    yoga: panchanga.Yoga,
+    nakshatra: panchanga.Nakshatra,
+    visha_ghati,
+    ushna_ghati,
+    ekargala: panchanga.Nakshatra,
+    graha: struct { graha: panchanga.Graha, rashi: panchanga.Rashi, retrograde: bool = false },
+    lagna: panchanga.Rashi,
 
-    pub fn apply(self: *const Event, p: *panchanga.Panchanga) void {
-        switch (self.*) {
-            inline else => |*case| return case.apply(p),
+    fn apply(self: Event, p: *panchanga.Panchanga) void {
+        switch (self) {
+            .wara => |e| {
+                p.wara = e.wara;
+                p.uday_tithi = e.tithi;
+            },
+            .tithi_karana => |e| {
+                p.tithi = e.tithi;
+                p.karana = e.karana;
+            },
+            .yoga => |yoga| p.yoga = yoga,
+            .nakshatra => |nakshatra| p.nakshatra = nakshatra,
+            .visha_ghati => p.visha_ghati = true,
+            .ushna_ghati => p.ushna_ghati = true,
+            .ekargala => |nakshatra| p.ekargala = nakshatra,
+            .graha => |e| {
+                p.rashis.set(e.graha, e.rashi);
+                p.retrograde.setPresent(e.graha, e.retrograde);
+            },
+            .lagna => |rashi| p.lagna = rashi,
         }
     }
 };
 
-pub const Wara = struct {
-    wara: panchanga.Wara,
-    tithi: panchanga.Tithi,
-
-    fn apply(self: Wara, p: *panchanga.Panchanga) void {
-        p.wara = self.wara;
-        p.uday_tithi = self.tithi;
-    }
-};
-
-pub const Nakshatra = struct {
-    nakshatra: ?panchanga.Nakshatra = null,
-    visha_ghati: ?bool = null,
-    ushna_ghati: ?bool = null,
-
-    fn apply(self: *const Nakshatra, p: *panchanga.Panchanga) void {
-        if (self.nakshatra) |x| p.nakshatra = x;
-        if (self.visha_ghati) |x| p.visha_ghati = x;
-        if (self.ushna_ghati) |x| p.ushna_ghati = x;
-    }
-};
-
-pub const Ekargala = struct {
-    ekargala: ?panchanga.Nakshatra = null,
-
-    fn apply(self: *const Ekargala, p: *panchanga.Panchanga) void {
-        if (self.ekargala) |e| p.ekargala = e;
-    }
-};
-
-pub const TithiKarana = struct {
-    tithi: panchanga.Tithi,
-    karana: panchanga.Karana,
-
-    fn apply(self: *const TithiKarana, p: *panchanga.Panchanga) void {
-        p.tithi = self.tithi;
-        p.karana = self.karana;
-    }
-};
-
-pub const Yoga = struct {
-    yoga: panchanga.Yoga,
-
-    fn apply(self: *const Yoga, p: *panchanga.Panchanga) void {
-        p.yoga = self.yoga;
-    }
-};
-
-pub const Graha = struct {
-    graha: panchanga.Graha,
-    rashi: panchanga.Rashi,
-    retrograde: bool = false,
-
-    fn apply(self: *const Graha, p: *panchanga.Panchanga) void {
-        p.rashis.set(self.graha, self.rashi);
-        p.retrograde.setPresent(self.graha, self.retrograde);
-    }
-};
-
-pub const Lagna = struct {
-    rashi: panchanga.Rashi,
-
-    fn apply(self: *const Lagna, p: *panchanga.Panchanga) void {
-        p.lagna = self.rashi;
-    }
-};
-
-const day = 86400.0;
+const second = 1.0 / 86400.0;
 
 /// Cuts time wherever an event begins or ends, and appends the resulting blocks.
 pub fn apply(alloc: std.mem.Allocator, events: []const Span, out: *std.ArrayList(Block)) !void {
     if (events.len == 0) return;
 
-    var times: std.array_hash_map.Auto(i64, void) = .empty;
-    defer times.deinit(alloc);
-
+    var cuts: std.ArrayList(i64) = try .initCapacity(alloc, 2 * events.len);
+    defer cuts.deinit(alloc);
     for (events) |e| {
-        try times.put(alloc, @intFromFloat(e.begin * day), {});
-        try times.put(alloc, @intFromFloat(e.end * day), {});
+        cuts.appendAssumeCapacity(time.unixFromJd(e.begin));
+        cuts.appendAssumeCapacity(time.unixFromJd(e.end));
+    }
+    std.mem.sort(i64, cuts.items, {}, std.sort.asc(i64));
+
+    const first_new = out.items.len;
+    try out.ensureUnusedCapacity(alloc, cuts.items.len);
+    var begin = cuts.items[0];
+    for (cuts.items[1..]) |end| {
+        // Boundaries that coincide can be computed a fraction of a second apart
+        // and land on neighbouring seconds. Merge them to avoid one-second blocks.
+        if (end - begin <= 1) continue;
+        out.appendAssumeCapacity(.{ .begin = begin, .end = end, .panchanga = .{} });
+        begin = end;
     }
 
-    const all_keys = times.keys();
-    std.mem.sort(i64, all_keys, {}, std.sort.asc(i64));
-
-    // Boundaries that coincide can be computed a fraction of a second apart and
-    // land on neighbouring seconds. Merge them to avoid one-second blocks.
-    var kept: usize = 1;
-    for (all_keys[1..]) |key| {
-        if (key - all_keys[kept - 1] <= 1) continue;
-        all_keys[kept] = key;
-        kept += 1;
-    }
-    const keys = all_keys[0..kept];
-
-    for (keys[0 .. keys.len - 1], keys[1..]) |begin, end| {
-        var block: Block = .{ .begin = begin, .end = end, .panchanga = .{} };
-        const jd_begin = @as(f64, @floatFromInt(begin)) / day;
-        const jd_end = @as(f64, @floatFromInt(end)) / day;
-        for (events) |e| {
-            if (jd_begin >= e.begin - 2.0 / day and jd_end <= e.end + 1.0 / day) e.event.apply(&block.panchanga);
+    // Blocks are in order, so each event covers a run of them.
+    const blocks = out.items[first_new..];
+    for (events) |e| {
+        const first = std.sort.lowerBound(Block, blocks, e.begin - 2 * second, beginsAfter);
+        for (blocks[first..]) |*block| {
+            if (time.jdFromUnix(block.end) > e.end + second) break;
+            e.event.apply(&block.panchanga);
         }
-        try out.append(alloc, block);
+    }
+}
+
+fn beginsAfter(jd: f64, block: Block) std.math.Order {
+    return std.math.order(jd, time.jdFromUnix(block.begin));
+}
+
+test "apply" {
+    const start = time.jdFromUnix(0) + 0.1 * second;
+    const events = [_]Span{
+        .{ .begin = start, .end = start + 100 * second, .event = .{ .yoga = .ganda } },
+        .{ .begin = start + 100.4 * second, .end = start + 200 * second, .event = .{ .yoga = .vriddhi } },
+        .{ .begin = start, .end = start + 101.2 * second, .event = .{ .lagna = .leo } },
+        .{ .begin = start + 101.2 * second, .end = start + 200 * second, .event = .{ .lagna = .virgo } },
+        .{ .begin = start + 50 * second, .end = start + 150 * second, .event = .visha_ghati },
+    };
+    var blocks: std.ArrayList(Block) = .empty;
+    defer blocks.deinit(testing.allocator);
+    try apply(testing.allocator, &events, &blocks);
+
+    // The yoga and the lagna change together, about 100 seconds in.
+    const expected = [_]struct { panchanga.Yoga, panchanga.Rashi, bool }{
+        .{ .ganda, .leo, false }, .{ .ganda, .leo, true }, .{ .vriddhi, .virgo, true }, .{ .vriddhi, .virgo, false },
+    };
+    try testing.expectEqual(expected.len, blocks.items.len);
+    for (expected, blocks.items, 0..) |want, block, i| {
+        try testing.expectEqual(want, .{ block.panchanga.yoga, block.panchanga.lagna, block.panchanga.visha_ghati });
+        try testing.expectApproxEqAbs(@as(f64, @floatFromInt(50 * i)), @as(f64, @floatFromInt(block.begin)), 1);
     }
 }

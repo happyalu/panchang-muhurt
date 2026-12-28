@@ -63,6 +63,8 @@
       }
       const known = (key, names) => (settings[key] = settings[key].map((name) => names[name] ?? name).filter((name) => names.includes(name)));
       settings.rules = settings.rules.map((key) => OLD_RULES[key] ?? key).filter((key) => RULES.some((rule) => rule.key === key));
+      settings.houses = settings.houses.filter((house) => [4, 8, 12].includes(house));
+      settings.emptyHouses = settings.emptyHouses.filter((house) => Number.isInteger(house) && house >= 1 && house <= 12);
       known("natalNakshatras", NAKSHATRAS);
       known("natalRashis", RASHIS);
       known("neverNakshatras", NAKSHATRAS);
@@ -109,6 +111,10 @@
   const clock = (date) => `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
   const dateText = (date) =>
     date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  // Not while a year is being typed, and not beyond the ephemeris files.
+  const FIRST_DATE = "1800-01-01";
+  const LAST_DATE = "2399-12-31";
+  const usable = (date) => /^\d{4}-/.test(date) && date >= FIRST_DATE && date <= LAST_DATE;
   const addDays = (date, days) => new Date(date.getTime() + days * 86400000);
   function today(monthsAhead = 0) {
     const now = new Date();
@@ -346,8 +352,7 @@
 
   const within = (value, limit) => value !== "" && value !== null && Math.abs(value) <= limit;
 
-  const FAILED =
-    "This could not be calculated. Check the place and dates. Places inside the Arctic and Antarctic circles are not supported.";
+  const FAILED = "This could not be calculated. Check the place and dates.";
 
   // An error whose message can be shown as it is.
   class EngineError extends Error {}
@@ -374,6 +379,7 @@
         settings: loadSettings(),
         tab: "day",
         day: today(), from: today(), to: today(1),
+        FIRST_DATE, LAST_DATE,
         openPanel: "", // "place" or "filters"
         now: now(),
         query: "", finding: false, matches: [], placeError: "",
@@ -429,7 +435,8 @@
         },
       },
       shownDate() {
-        return (this.tab === "day" ? this.day : this.from) || today();
+        const date = this.tab === "day" ? this.day : this.from;
+        return usable(date) ? date : today();
       },
       zoneText() {
         const minutes = Math.round(Math.abs(this.hours) * 60);
@@ -481,13 +488,13 @@
         };
       },
       dayRequest() {
-        return this.placeValid && this.day ? this.request(this.day, this.day, false) : "";
+        return this.placeValid && usable(this.day) ? this.request(this.day, this.day, false) : "";
       },
       searchRequest() {
         return this.canSearch ? this.request(this.from, this.to, true) : "";
       },
       canSearch() {
-        return Boolean(this.placeValid && this.from && this.to);
+        return this.placeValid && usable(this.from) && usable(this.to);
       },
       searchChanged() {
         return this.found.request !== this.searchRequest;
@@ -609,7 +616,8 @@
         const reply = JSON.parse(await window.callEngine(JSON.stringify(JSON.parse(request).call)));
         if (reply.error) {
           const { code, message } = reply.error;
-          throw code === "no_sunrise" ? new EngineError(message) : new Error(`${code}: ${message}`);
+          console.error(code, message);
+          throw new EngineError(code === "invalid_request" ? `These settings could not be used: ${message}.` : message);
         }
         this.builtInEphemeris = reply.ok.ephemeris === "built_in";
         return reply.ok.blocks;
@@ -634,12 +642,17 @@
       },
       async showDay() {
         const request = this.dayRequest;
-        if (!request || this.tab !== "day" || this.dayView?.request === request) return;
+        if (!request || this.tab !== "day") return;
+        if (this.dayView?.request === request) {
+          this.dayBusy = false; // Back to a day that is still showing.
+          return;
+        }
         const { zone, call } = JSON.parse(request);
         this.dayBusy = true;
         try {
           const blocks = await this.compute(request);
           if (request !== this.dayRequest) return; // A newer request is on its way.
+          if (!blocks.length) throw new EngineError("The Sun does not rise on this date at this place.");
           const first = blocks[0];
           this.error = "";
           this.openSlots = {};

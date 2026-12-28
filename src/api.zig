@@ -4,6 +4,10 @@
 //! Request: {"blocks": BlocksRequest}
 //! Reply:   {"ok": {"ephemeris": "swiss" or "built_in", "blocks": [...]}}
 //!       or {"error": {"code": ErrorCode, "message": "..."}}
+//!
+//! See ReplyBlock for what a block holds. Everything is named as in
+//! panchanga.zig. "built_in" means that the data files are missing for these
+//! dates, so times can be a few seconds out.
 
 const std = @import("std");
 const computer = @import("computer.zig");
@@ -32,6 +36,7 @@ const BlocksRequest = struct {
         // Years 1 to 9999.
         if (self.from < -62135596800 or self.until > 253402300800) return "from and until must be between the years 1 and 9999";
         if (self.from >= self.until) return "from must be before until";
+        if (self.until - self.from > max_years * 366 * 86400) return std.fmt.comptimePrint("from and until must be at most {d} years apart", .{max_years});
         if (@abs(self.utc_offset) > 16 * 3600) return "utc_offset must be within 16 hours";
         if (!(@abs(self.place.lat) <= 90)) return "place.lat must be between -90 and 90";
         if (!(@abs(self.place.lon) <= 180)) return "place.lon must be between -180 and 180";
@@ -45,6 +50,9 @@ const BlocksRequest = struct {
     }
 };
 
+/// Keeps a mistyped date from keeping the engine busy for hours.
+const max_years = 5;
+
 const ErrorCode = enum { invalid_request, no_sunrise, calculation_failed };
 
 /// Answers one request. Problems with the request or the calculation are part
@@ -57,9 +65,8 @@ pub fn call(alloc: std.mem.Allocator, ephe_path: []const u8, request_json: []con
 
     const request = std.json.parseFromTokenSource(Request, alloc, &scanner, .{}) catch |err| {
         if (err == error.OutOfMemory) return error.OutOfMemory;
-        const end: usize = @min(@as(usize, @intCast(diagnostics.getByteOffset())), request_json.len);
         var buf: [128]u8 = undefined;
-        const message = std.fmt.bufPrint(&buf, "{s} after: {s}", .{ @errorName(err), request_json[end -| 60..end] }) catch @errorName(err);
+        const message = std.mem.print(&buf, "{s} at byte {d}", .{ @errorName(err), diagnostics.getByteOffset() }) catch @errorName(err);
         return writeError(reply, .invalid_request, message);
     };
     defer request.deinit();
@@ -78,7 +85,7 @@ pub fn call(alloc: std.mem.Allocator, ephe_path: []const u8, request_json: []con
 }
 
 fn answerBlocks(alloc: std.mem.Allocator, ephe_path: []const u8, request: BlocksRequest, reply: *std.Io.Writer) !void {
-    const eph = try Ephemeris.init(ephe_path);
+    const eph = Ephemeris.init(ephe_path);
     defer eph.deinit();
 
     var comp: computer.Computer = .init(eph, alloc);
@@ -98,41 +105,76 @@ fn answerBlocks(alloc: std.mem.Allocator, ephe_path: []const u8, request: Blocks
     try json.objectField("ok");
     try json.beginObject();
     try json.objectField("ephemeris");
-    try json.write(if (eph.isMoshierFallback()) "built_in" else "swiss");
+    try json.write(if (eph.hasDataFor(time.jdFromUnix(request.from)) and eph.hasDataFor(time.jdFromUnix(request.until))) "swiss" else "built_in");
     try json.objectField("blocks");
     try json.beginArray();
+    // Blocks also end where only a dosha that nobody avoids does. Join those.
+    var last: ?ReplyBlock = null;
     for (blocks) |block| {
-        const doshas = block.panchanga.doshas(request.avoid);
-        if (request.only_clear and doshas.count() > 0) continue;
-        try writeBlock(&json, block, doshas);
+        const next: ReplyBlock = .init(block, request.avoid);
+        if (request.only_clear and next.doshas.count() > 0) continue;
+        if (last) |*previous| {
+            if (previous.join(next)) continue;
+            try previous.write(&json);
+        }
+        last = next;
     }
+    if (last) |block| try block.write(&json);
     try json.endArray();
     try json.endObject();
     try json.endObject();
 }
 
-fn writeBlock(json: *std.json.Stringify, block: event.Block, doshas: std.EnumSet(panchanga.Dosha)) !void {
-    const p = block.panchanga;
-    try json.beginObject();
-    try writeField(json, "begin", block.begin - time.unix_epoch);
-    try writeField(json, "end", block.end - time.unix_epoch);
-    try writeField(json, "wara", p.wara);
-    try writeField(json, "uday_tithi", p.uday_tithi);
-    try writeField(json, "tithi", p.tithi);
-    try writeField(json, "nakshatra", p.nakshatra);
-    try writeField(json, "yoga", p.yoga);
-    try writeField(json, "karana", p.karana);
-    try writeField(json, "lagna", p.lagna);
+const ReplyBlock = struct {
+    begin: i64,
+    end: i64,
+    panchanga: panchanga.Panchanga,
+    doshas: std.EnumSet(panchanga.Dosha),
 
-    try json.objectField("grahas");
-    try json.beginObject();
-    for (std.enums.values(panchanga.Graha)) |graha| try writeField(json, @tagName(graha), p.rashis.get(graha));
-    try json.endObject();
+    fn init(block: event.Block, avoid: panchanga.Avoid) ReplyBlock {
+        var self: ReplyBlock = .{
+            .begin = block.begin,
+            .end = block.end,
+            .panchanga = block.panchanga,
+            .doshas = block.panchanga.doshas(avoid),
+        };
+        // These only show as doshas, so they should not tell blocks apart.
+        self.panchanga.visha_ghati = false;
+        self.panchanga.ushna_ghati = false;
+        self.panchanga.ekargala = .ashwini;
+        return self;
+    }
 
-    try writeSet(json, "retrograde", panchanga.Graha, p.retrograde);
-    try writeSet(json, "doshas", panchanga.Dosha, doshas);
-    try json.endObject();
-}
+    /// Extends this block if the next one follows it and says the same.
+    fn join(self: *ReplyBlock, next: ReplyBlock) bool {
+        if (self.end != next.begin or !std.meta.eql(self.panchanga, next.panchanga) or !self.doshas.eql(next.doshas)) return false;
+        self.end = next.end;
+        return true;
+    }
+
+    fn write(self: ReplyBlock, json: *std.json.Stringify) !void {
+        const p = self.panchanga;
+        try json.beginObject();
+        try writeField(json, "begin", self.begin);
+        try writeField(json, "end", self.end);
+        try writeField(json, "wara", p.wara);
+        try writeField(json, "uday_tithi", p.uday_tithi);
+        try writeField(json, "tithi", p.tithi);
+        try writeField(json, "nakshatra", p.nakshatra);
+        try writeField(json, "yoga", p.yoga);
+        try writeField(json, "karana", p.karana);
+        try writeField(json, "lagna", p.lagna);
+
+        try json.objectField("grahas");
+        try json.beginObject();
+        for (std.enums.values(panchanga.Graha)) |graha| try writeField(json, @tagName(graha), p.rashis.get(graha));
+        try json.endObject();
+
+        try writeSet(json, "retrograde", panchanga.Graha, p.retrograde);
+        try writeSet(json, "doshas", panchanga.Dosha, self.doshas);
+        try json.endObject();
+    }
+};
 
 fn writeField(json: *std.json.Stringify, name: []const u8, value: anytype) !void {
     try json.objectField(name);
@@ -171,11 +213,12 @@ test "blocks" {
 
 test "invalid requests" {
     const cases = [_][2][]const u8{
-        .{ "", "UnexpectedEndOfInput after: " },
-        .{ "{\"blocks\":{\"fro", "UnexpectedEndOfInput after: {\"blocks\":{\"fro" },
-        .{ "{\"charts\":{}}", "UnknownField after: {\"charts\"" },
+        .{ "", "UnexpectedEndOfInput at byte 0" },
+        .{ "{\"blocks\":{\"fro", "UnexpectedEndOfInput at byte 15" },
+        .{ "{\"charts\":{}}", "UnknownField at byte 9" },
         .{ blocksRequest("\"from\":5,\"until\":5", "18", "[4]"), "from must be before until" },
         .{ blocksRequest("\"from\":0,\"until\":999999999999", "18", "[4]"), "from and until must be between the years 1 and 9999" },
+        .{ blocksRequest("\"from\":0,\"until\":200000000", "18", "[4]"), "from and until must be at most 5 years apart" },
         .{ blocksRequest("\"from\":0,\"until\":5", "90.5", "[4]"), "place.lat must be between -90 and 90" },
         .{ blocksRequest("\"from\":0,\"until\":5", "18", "[0]"), "avoid.chandrabala_houses must be between 1 and 12" },
     };

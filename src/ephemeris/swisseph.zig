@@ -34,15 +34,17 @@ fn usedDataFiles(retcode: c_int) bool {
     return retcode > 0 and (retcode & c.SEFLG_SWIEPH) != 0;
 }
 
+// A modern date: the files for other eras are optional.
+const jd_j2000 = 2451545.0;
+
 pub const Swe = struct {
-    is_swieph_available: bool,
     iflags: c_int,
 
-    pub fn init(ephe_path: []const u8) !@This() {
+    pub fn init(ephe_path: []const u8) @This() {
         // set path to the ephemeris files and initialize swieph.
         var buf: [c.AS_MAXCH]u8 = @splat(0);
         // swisseph cannot use longer paths; fall back to its default location.
-        const ephe_path_z: [:0]const u8 = std.fmt.bufPrintSentinel(&buf, "{s}", .{ephe_path}, 0) catch "";
+        const ephe_path_z: [:0]const u8 = std.mem.printSentinel(&buf, "{s}", .{ephe_path}, 0) catch "";
         c.swe_set_ephe_path(ephe_path_z);
 
         // set sidereal mode with Lahiri Ayanamsh
@@ -50,29 +52,24 @@ pub const Swe = struct {
         const initial_ayanamsh = 0;
         c.swe_set_sid_mode(c.SE_SIDM_LAHIRI, reference_epoch, initial_ayanamsh);
 
-        // check if swieph is available
-        var result: [6]f64 = undefined;
-        var errmsg: [c.AS_MAXCH]u8 = undefined;
-        var iflags = c.SEFLG_SWIEPH | c.SEFLG_SIDEREAL;
-        // Use a modern date (J2000): the files for other eras are optional.
-        const jd_j2000 = 2451545.0;
-        const retcode = c.swe_calc_ut(jd_j2000, c.SE_MOON, iflags, result[0..], &errmsg);
-        const is_swieph_available = usedDataFiles(retcode);
-
-        if (!is_swieph_available) iflags = c.SEFLG_MOSEPH | c.SEFLG_SIDEREAL;
-
-        return .{
-            .is_swieph_available = is_swieph_available,
-            .iflags = iflags,
-        };
+        // Without its files, do not search for them at every calculation.
+        const swe: @This() = .{ .iflags = c.SEFLG_SWIEPH | c.SEFLG_SIDEREAL };
+        if (swe.hasDataFor(jd_j2000)) return swe;
+        return .{ .iflags = c.SEFLG_MOSEPH | c.SEFLG_SIDEREAL };
     }
 
     pub fn deinit(_: *const @This()) void {
         c.swe_close();
     }
 
-    pub fn isMoshierFallback(self: *const @This()) bool {
-        return !self.is_swieph_available;
+    /// The files for the Moon and for the planets each cover some centuries.
+    pub fn hasDataFor(self: *const @This(), jd: f64) bool {
+        for ([_]Graha{ .moon, .sun }) |graha| {
+            var result: [6]f64 = undefined;
+            var errmsg: [c.AS_MAXCH]u8 = undefined;
+            if (!usedDataFiles(c.swe_calc_ut(jd, bodyNumber(graha), self.iflags, result[0..], &errmsg))) return false;
+        }
+        return true;
     }
 
     pub fn calcNextSunrise(self: *const @This(), jd_start: f64, lon: f64, lat: f64) !f64 {
@@ -123,7 +120,6 @@ pub const Swe = struct {
 test "missing data files are noticed" {
     var result: [6]f64 = undefined;
     var errmsg: [c.AS_MAXCH]u8 = undefined;
-    const jd_j2000 = 2451545.0;
 
     // The built-in model gives the same answer as a request without data files.
     const without = c.swe_calc_ut(jd_j2000, c.SE_MOON, c.SEFLG_MOSEPH | c.SEFLG_SIDEREAL, result[0..], &errmsg);
@@ -133,9 +129,16 @@ test "missing data files are noticed" {
     try testing.expect(usedDataFiles(with));
 }
 
+test "dates beyond the data files are noticed" {
+    const swe = Swe.init("");
+    defer swe.deinit();
+    try testing.expect(swe.hasDataFor(jd_j2000));
+    try testing.expect(!swe.hasDataFor(jd_j2000 + 20000 * 365.25));
+}
+
 test "calcNextSunrise" {
-    const swe = try Swe.init("");
-    try testing.expect(!swe.isMoshierFallback());
+    const swe = Swe.init("");
+    try testing.expect(swe.hasDataFor(jd_j2000));
 
     const tolerance_1_second = 1.0 / 86400.0;
 
@@ -152,13 +155,12 @@ test "calcNextSunrise" {
 }
 
 test "getGrahaPosition" {
-    const swe = try Swe.init("");
-    try testing.expect(!swe.isMoshierFallback());
+    const swe = Swe.init("");
+    try testing.expect(swe.hasDataFor(jd_j2000));
 
     const tolerance_lon = 1.0 / 36000.0;
     const tolerance_speed = 1.0 / 100.0;
 
-    // Test Planet Position on 23 July 2025
     const jd = 2460879.5; // midnight UTC on Jul 23.
 
     const TestCase = struct {
@@ -187,8 +189,8 @@ test "getGrahaPosition" {
 }
 
 test "getAscendantPosition" {
-    const swe = try Swe.init("");
-    try testing.expect(!swe.isMoshierFallback());
+    const swe = Swe.init("");
+    try testing.expect(swe.hasDataFor(jd_j2000));
 
     const tolerance_lon = 1.0 / 100.0;
     const tolerance_speed = 1.0 / 100.0;
