@@ -353,6 +353,8 @@
   const within = (value, limit) => value !== "" && value !== null && Math.abs(value) <= limit;
 
   const FAILED = "This could not be calculated. Check the place and dates.";
+  // In milliseconds.
+  const PLACE_TIMEOUT = 15000;
 
   // An error whose message can be shown as it is.
   class EngineError extends Error {}
@@ -706,13 +708,13 @@
         try {
           // Usage policy: https://operations.osmfoundation.org/policies/nominatim/
           const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(this.query)}&format=json&limit=5`;
-          const response = await fetch(url);
+          const response = await fetch(url, { signal: AbortSignal.timeout(PLACE_TIMEOUT) });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           this.matches = await response.json();
           if (!this.matches.length) this.placeError = "No place found with that name. Try another spelling, or enter the coordinates below.";
         } catch (error) {
           console.error(error);
-          this.placeError = "Place search needs an internet connection. You can enter the coordinates below instead.";
+          this.placeError = "Place search needs a working internet connection. You can enter the coordinates below instead.";
         } finally {
           this.finding = false;
         }

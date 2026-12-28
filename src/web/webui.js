@@ -8,6 +8,9 @@
   addLink("icon", "icon-192.png");
   addLink("apple-touch-icon", "icon-192.png");
   navigator.serviceWorker?.register("sw.js").catch((error) => console.warn("Offline use is not available:", error));
+  // Ask the browser not to clear the saved files when space runs low. Only when
+  // installed, because some browsers show a question.
+  if (matchMedia("(display-mode: standalone)").matches) navigator.storage?.persist?.().catch(() => {});
 
   const worker = new Worker("worker.js");
   const pending = new Map();
