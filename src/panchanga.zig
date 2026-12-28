@@ -1,8 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
 
-const time = @import("time.zig");
-
 pub const Rashi = enum {
     aries,
     taurus,
@@ -17,16 +15,18 @@ pub const Rashi = enum {
     aquarius,
     pisces,
 
-    pub fn swabhav(self: Rashi) RashiSwabhav {
+    pub fn quality(self: Rashi) RashiQuality {
         return switch (self) {
-            .aries, .cancer, .libra, .capricorn => RashiSwabhav.char,
-            .taurus, .leo, .scorpio, .aquarius => RashiSwabhav.sthir,
-            .gemini, .virgo, .sagittarius, .pisces => RashiSwabhav.dvi,
+            .aries, .cancer, .libra, .capricorn => .movable,
+            .taurus, .leo, .scorpio, .aquarius => .fixed,
+            .gemini, .virgo, .sagittarius, .pisces => .dual,
         };
     }
 };
 
-pub const RashiSwabhav = enum { char, sthir, dvi };
+pub const RashiQuality = enum { movable, fixed, dual };
+
+pub const Graha = enum { sun, moon, mars, mercury, jupiter, venus, saturn, rahu, ketu };
 
 pub const Tithi = enum {
     shukla_1,
@@ -77,15 +77,15 @@ pub const Nakshatra = enum {
     hasta,
     chitra,
     swati,
-    vishaka,
+    vishakha,
     anuradha,
     jyeshtha,
-    mool,
+    moola,
     purva_ashadha,
     uttara_ashadha,
     shravana,
     dhanishtha,
-    shatabisha,
+    shatabhisha,
     purva_bhadrapada,
     uttara_bhadrapada,
     revati,
@@ -127,7 +127,7 @@ pub const Nakshatra = enum {
 
 pub const Yoga = enum {
     vishkambha,
-    preeti,
+    priti,
     ayushman,
     saubhagya,
     shobhana,
@@ -193,222 +193,188 @@ test "karana" {
 }
 
 pub const Wara = enum {
-    raviwara,
-    somawara,
-    mangalawara,
-    budhawara,
-    guruwara,
-    shukrawara,
-    shaniwara,
+    sunday,
+    monday,
+    tuesday,
+    wednesday,
+    thursday,
+    friday,
+    saturday,
+};
+
+/// A reason to avoid a time.
+pub const Dosha = enum {
+    krakacha_yoga,
+    rikta_tithi,
+    sthira_karana,
+    vishti_karana,
+    yoga,
+    tarabala,
+    nakshatra,
+    chandrabala,
+    visha_ghati,
+    ushna_ghati,
+    sun_in_jupiter_sign,
+    lagna,
+    ekargala,
+};
+
+/// The doshas that are simply on or off. The others come from the lists in Avoid.
+pub const Rule = enum {
+    krakacha_yoga,
+    rikta_tithi,
+    sthira_karana,
+    vishti_karana,
+    visha_ghati,
+    ushna_ghati,
+    sun_in_jupiter_sign,
+    ekargala,
+};
+
+/// What the user wants to avoid.
+pub const Avoid = struct {
+    doshas: []const Rule = &.{},
+    yogas: []const Yoga = &.{},
+    nakshatras: []const Nakshatra = &.{},
+    lagnas: []const RashiQuality = &.{},
+
+    /// Everyone who needs good tarabala and chandrabala.
+    birth_nakshatras: []const Nakshatra = &.{},
+    birth_rashis: []const Rashi = &.{},
+    /// Houses from the birth rashi, from 1 to 12, where the Moon is weak.
+    chandrabala_houses: []const u4 = &.{ 4, 8, 12 },
 };
 
 pub const Panchanga = struct {
+    wara: Wara = .sunday,
     uday_tithi: Tithi = .shukla_1,
+    tithi: Tithi = .shukla_1,
     nakshatra: Nakshatra = .ashwini,
     yoga: Yoga = .vishkambha,
     karana: Karana = .bava,
-    wara: Wara = .raviwara,
 
-    true_tithi: Tithi = .shukla_1,
-
-    nakshatra_vish_ghati: bool = false,
-    nakshatra_ushna_ghati: bool = false,
-
-    lagna: Rashi = .aries,
-    chandra_rashi: Rashi = .aries,
-
-    surya_rashi: Rashi = .aries,
+    visha_ghati: bool = false,
+    ushna_ghati: bool = false,
     ekargala: Nakshatra = .ashwini,
 
-    dosha: Dosha = .{},
+    lagna: Rashi = .aries,
+    rashis: std.EnumArray(Graha, Rashi) = .initFill(.aries),
+    retrograde: std.EnumSet(Graha) = .empty,
 
-    pub fn computeDosha(self: *Panchanga, options: DoshaOptions) void {
-        self.dosha = .{};
+    pub fn doshas(self: Panchanga, avoid: Avoid) std.EnumSet(Dosha) {
+        var found: std.EnumSet(Dosha) = .empty;
 
-        if (options.no_krakach_yoga) {
-            const t: u5 = @backingInt(self.uday_tithi);
-            const w: u4 = @backingInt(self.wara);
-            if ((t % 15) + w + 2 == 13) self.dosha.krakacha_yoga = true;
-        }
-
-        if (options.no_rikta_tithi) {
-            if ((self.uday_tithi == .amavasya) or (@mod(@as(u5, @backingInt(self.uday_tithi)) + 1, 5) == 4)) self.dosha.rikta_tithi = true;
-        }
-
-        if (options.no_sthir_karan) {
-            switch (self.karana) {
-                .kimstughna, .naga, .chatushpada, .shakuni => self.dosha.sthir_karana = true,
+        for (avoid.doshas) |rule| switch (rule) {
+            .krakacha_yoga => if (self.isKrakacha()) found.insert(.krakacha_yoga),
+            .rikta_tithi => if (self.isRikta()) found.insert(.rikta_tithi),
+            .sthira_karana => switch (self.karana) {
+                .kimstughna, .naga, .chatushpada, .shakuni => found.insert(.sthira_karana),
                 else => {},
-            }
-        }
-
-        if (options.no_vishti_karan) {
-            if (self.karana == .vishti) self.dosha.vishti_karana = true;
-        }
-
-        {
-            for (options.prohibited_yoga) |y| {
-                if (self.yoga == y) {
-                    self.dosha.prohibited_yoga = true;
-                }
-            }
-        }
-
-        {
-            const n_idx: u6 = @backingInt(self.nakshatra);
-            for (options.good_tarabala_for) |natal| {
-                const natal_idx: u5 = @backingInt(natal);
-                switch (@mod(n_idx + 27 - natal_idx, 9)) {
-                    0, 2, 4, 6 => self.dosha.bad_tarabala = true,
-                    else => {},
-                }
-            }
-        }
-
-        {
-            for (options.prohibited_nakshatra) |n| {
-                if (self.nakshatra == n) {
-                    self.dosha.prohibited_nakshatra = true;
-                }
-            }
-        }
-
-        // chandrabala computation
-        {
-            var houses = std.bit_set.Integer(12).empty;
-            for (options.bad_chandrabala_houses) |h| {
-                houses.set(h - 1);
-            }
-
-            const r_idx: u5 = @backingInt(self.chandra_rashi);
-            for (options.good_chandrabala_for) |natal| {
-                const natal_idx: u5 = @backingInt(natal);
-                const diff = @mod(r_idx + 12 - natal_idx, 12);
-                if (houses.isSet(diff)) self.dosha.bad_chandrabala = true;
-            }
-        }
-
-        if (options.no_nakshatra_ushna_ghati) self.dosha.nakshatra_ushna_ghati = self.nakshatra_ushna_ghati;
-        if (options.no_nakshatra_vish_ghati) self.dosha.nakshatra_vish_ghati = self.nakshatra_vish_ghati;
-
-        if (options.no_sthir_lagna and self.lagna.swabhav() == .sthir) self.dosha.bad_lagna = true;
-        if (options.no_chara_lagna and self.lagna.swabhav() == .char) self.dosha.bad_lagna = true;
-        if (options.no_dvi_lagna and self.lagna.swabhav() == .dvi) self.dosha.bad_lagna = true;
-
-        if (options.sun_not_in_jup_sign and (self.surya_rashi == .sagittarius or self.surya_rashi == .pisces)) self.dosha.sun_in_jup_sign = true;
-
-        if (options.no_ekargala) {
-            const n1 = @as(u6, @backingInt(self.ekargala));
-            const n2 = @as(u6, @backingInt(self.nakshatra));
-
-            switch (@mod(27 + n2 - n1, 27)) {
-                0, 1, 6, 9, 13, 15, 17, 19, 20 => self.dosha.ekargala = true,
+            },
+            .vishti_karana => if (self.karana == .vishti) found.insert(.vishti_karana),
+            .visha_ghati => if (self.visha_ghati) found.insert(.visha_ghati),
+            .ushna_ghati => if (self.ushna_ghati) found.insert(.ushna_ghati),
+            .sun_in_jupiter_sign => switch (self.rashis.get(.sun)) {
+                .sagittarius, .pisces => found.insert(.sun_in_jupiter_sign),
                 else => {},
-            }
+            },
+            .ekargala => if (self.isEkargala()) found.insert(.ekargala),
+        };
+
+        for (avoid.yogas) |yoga| if (self.yoga == yoga) found.insert(.yoga);
+        for (avoid.nakshatras) |nakshatra| if (self.nakshatra == nakshatra) found.insert(.nakshatra);
+        for (avoid.lagnas) |quality| if (self.lagna.quality() == quality) found.insert(.lagna);
+
+        for (avoid.birth_nakshatras) |birth| switch (stepsBetween(birth, self.nakshatra) % 9) {
+            0, 2, 4, 6 => found.insert(.tarabala),
+            else => {},
+        };
+        for (avoid.birth_rashis) |birth| {
+            const house = stepsBetween(birth, self.rashis.get(.moon)) + 1;
+            for (avoid.chandrabala_houses) |bad| if (house == bad) found.insert(.chandrabala);
         }
+
+        return found;
+    }
+
+    fn isKrakacha(self: Panchanga) bool {
+        const tithi: usize = @backingInt(self.uday_tithi);
+        const wara: usize = @backingInt(self.wara);
+        return tithi % 15 + wara + 2 == 13;
+    }
+
+    fn isRikta(self: Panchanga) bool {
+        const tithi: usize = @backingInt(self.uday_tithi);
+        return self.uday_tithi == .amavasya or (tithi + 1) % 5 == 4;
+    }
+
+    fn isEkargala(self: Panchanga) bool {
+        return switch (stepsBetween(self.ekargala, self.nakshatra)) {
+            0, 1, 6, 9, 13, 15, 17, 19, 20 => true,
+            else => false,
+        };
     }
 };
 
-const Dosha = packed struct {
-    krakacha_yoga: bool = false,
-    rikta_tithi: bool = false,
-    sthir_karana: bool = false,
-    vishti_karana: bool = false,
-    prohibited_yoga: bool = false,
-    bad_tarabala: bool = false,
-    prohibited_nakshatra: bool = false,
-    bad_chandrabala: bool = false,
-    nakshatra_vish_ghati: bool = false,
-    nakshatra_ushna_ghati: bool = false,
-    sun_in_jup_sign: bool = false,
-    bad_lagna: bool = false,
-    ekargala: bool = false,
-};
-
-pub const DoshaOptions = struct {
-    no_krakach_yoga: bool = false,
-    no_rikta_tithi: bool = false,
-    no_sthir_karan: bool = false,
-    no_vishti_karan: bool = false,
-
-    prohibited_yoga: []const Yoga = &[_]Yoga{},
-
-    good_tarabala_for: []const Nakshatra = &[_]Nakshatra{},
-    prohibited_nakshatra: []const Nakshatra = &[_]Nakshatra{},
-    no_nakshatra_vish_ghati: bool = false,
-    no_nakshatra_ushna_ghati: bool = false,
-
-    good_chandrabala_for: []const Rashi = &[_]Rashi{},
-    bad_chandrabala_houses: []const u4 = &[_]u4{ 4, 8, 12 },
-
-    no_sthir_lagna: bool = false,
-    no_chara_lagna: bool = false,
-    no_dvi_lagna: bool = false,
-    sun_not_in_jup_sign: bool = false,
-
-    no_ekargala: bool = false,
-};
+/// Steps forward around the zodiac between two nakshatras or two rashis.
+fn stepsBetween(from: anytype, to: @TypeOf(from)) usize {
+    const count = std.enums.values(@TypeOf(from)).len;
+    const start: usize = @backingInt(from);
+    const end: usize = @backingInt(to);
+    return (end + count - start) % count;
+}
 
 test "panchanga dosha" {
     var p = Panchanga{};
 
     {
-        p.wara = .somawara;
+        p.wara = .monday;
         p.uday_tithi = .krishna_11;
-        p.computeDosha(.{ .no_krakach_yoga = true });
-        try testing.expect(p.dosha.krakacha_yoga);
+        try testing.expect(p.doshas(.{ .doshas = &.{.krakacha_yoga} }).contains(.krakacha_yoga));
 
-        p.wara = .shaniwara;
+        p.wara = .saturday;
         p.uday_tithi = .shukla_6;
-        p.computeDosha(.{ .no_krakach_yoga = true });
-        try testing.expect(p.dosha.krakacha_yoga);
+        try testing.expect(p.doshas(.{ .doshas = &.{.krakacha_yoga} }).contains(.krakacha_yoga));
     }
 
     {
         p.uday_tithi = .shukla_9;
-        p.computeDosha(.{ .no_rikta_tithi = true });
-        try testing.expect(p.dosha.rikta_tithi);
+        try testing.expect(p.doshas(.{ .doshas = &.{.rikta_tithi} }).contains(.rikta_tithi));
     }
 
     {
         p.karana = .shakuni;
-        p.computeDosha(.{ .no_sthir_karan = true });
-        try testing.expect(p.dosha.sthir_karana);
+        try testing.expect(p.doshas(.{ .doshas = &.{.sthira_karana} }).contains(.sthira_karana));
     }
 
     {
         p.karana = .vishti;
-        p.computeDosha(.{ .no_vishti_karan = true });
-        try testing.expect(p.dosha.vishti_karana);
+        try testing.expect(p.doshas(.{ .doshas = &.{.vishti_karana} }).contains(.vishti_karana));
     }
 
     {
-        p.nakshatra = .vishaka;
-        const bad_list = [_]Nakshatra{ .ashwini, .krittika, .mrigashira, .punarvasu, .magha, .uttara_phalguni, .chitra, .vishaka, .mool, .uttara_ashadha, .dhanishtha, .purva_bhadrapada };
-        const good_list = [_]Nakshatra{ .bharani, .rohini, .ardra, .pushya, .ashlesha, .purva_phalguni, .hasta, .swati, .anuradha, .jyeshtha, .purva_ashadha, .shravana, .shatabisha, .uttara_bhadrapada, .revati };
+        p.nakshatra = .vishakha;
+        const bad_list = [_]Nakshatra{ .ashwini, .krittika, .mrigashira, .punarvasu, .magha, .uttara_phalguni, .chitra, .vishakha, .moola, .uttara_ashadha, .dhanishtha, .purva_bhadrapada };
+        const good_list = [_]Nakshatra{ .bharani, .rohini, .ardra, .pushya, .ashlesha, .purva_phalguni, .hasta, .swati, .anuradha, .jyeshtha, .purva_ashadha, .shravana, .shatabhisha, .uttara_bhadrapada, .revati };
 
         for (bad_list) |bad| {
-            p.computeDosha(.{ .good_tarabala_for = &[_]Nakshatra{bad} });
-            try testing.expect(p.dosha.bad_tarabala);
+            try testing.expect(p.doshas(.{ .birth_nakshatras = &.{bad} }).contains(.tarabala));
         }
         for (good_list) |good| {
-            p.computeDosha(.{ .good_tarabala_for = &[_]Nakshatra{good} });
-            try testing.expect(!p.dosha.bad_tarabala);
+            try testing.expect(!p.doshas(.{ .birth_nakshatras = &.{good} }).contains(.tarabala));
         }
     }
 
     {
-        p.chandra_rashi = .pisces;
+        p.rashis.set(.moon, .pisces);
         const bad_list = [_]Rashi{ .aries, .leo, .sagittarius };
         const good_list = [_]Rashi{ .taurus, .gemini, .cancer, .virgo, .libra, .scorpio, .capricorn, .aquarius, .pisces };
 
         for (bad_list) |bad| {
-            p.computeDosha(.{ .good_chandrabala_for = &[_]Rashi{bad} });
-            try testing.expect(p.dosha.bad_chandrabala);
+            try testing.expect(p.doshas(.{ .birth_rashis = &.{bad} }).contains(.chandrabala));
         }
         for (good_list) |good| {
-            p.computeDosha(.{ .good_chandrabala_for = &[_]Rashi{good} });
-            try testing.expect(!p.dosha.bad_chandrabala);
+            try testing.expect(!p.doshas(.{ .birth_rashis = &.{good} }).contains(.chandrabala));
         }
     }
 
@@ -416,24 +382,16 @@ test "panchanga dosha" {
         p.ekargala = .uttara_ashadha;
 
         const bad_list = [_]Nakshatra{ .krittika, .punarvasu, .ashlesha, .purva_phalguni, .hasta, .chitra, .uttara_ashadha, .shravana, .revati };
-        const good_list = [_]Nakshatra{ .ashwini, .bharani, .rohini, .mrigashira, .ardra, .pushya, .magha, .uttara_phalguni, .swati, .vishaka, .anuradha, .jyeshtha, .mool, .purva_ashadha, .dhanishtha, .shatabisha, .purva_bhadrapada, .uttara_bhadrapada };
+        const good_list = [_]Nakshatra{ .ashwini, .bharani, .rohini, .mrigashira, .ardra, .pushya, .magha, .uttara_phalguni, .swati, .vishakha, .anuradha, .jyeshtha, .moola, .purva_ashadha, .dhanishtha, .shatabhisha, .purva_bhadrapada, .uttara_bhadrapada };
 
         for (bad_list) |bad| {
             p.nakshatra = bad;
-            p.computeDosha(.{ .no_ekargala = true });
-            try testing.expect(p.dosha.ekargala);
+            try testing.expect(p.doshas(.{ .doshas = &.{.ekargala} }).contains(.ekargala));
         }
 
         for (good_list) |good| {
             p.nakshatra = good;
-            p.computeDosha(.{ .no_ekargala = true });
-            try testing.expect(!p.dosha.ekargala);
+            try testing.expect(!p.doshas(.{ .doshas = &.{.ekargala} }).contains(.ekargala));
         }
     }
 }
-
-pub const Span = struct {
-    begin: time.Time,
-    end: time.Time,
-    panchanga: Panchanga,
-};

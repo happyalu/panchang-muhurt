@@ -688,6 +688,69 @@ dt {
   transform: translateY(0.25rem) rotate(225deg);
 }
 
+.slots .seventh {
+  flex-basis: 100%;
+  font-size: 0.9375rem;
+}
+
+.seventh {
+  color: var(--dim);
+}
+
+.seventh.empty {
+  color: var(--good);
+  font-weight: 600;
+}
+
+.details {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+.slots .details {
+  padding: 0.25rem 1rem 1rem;
+}
+
+@media (min-width: 40rem) {
+  .details {
+    grid-template-columns: 1fr 17rem;
+  }
+}
+
+.chart {
+  width: 100%;
+  max-width: 19rem;
+  font-size: 9.5px;
+}
+
+.chart text {
+  fill: var(--text);
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-weight: 600;
+}
+
+.chart .number {
+  fill: var(--dim);
+  font-size: 7.5px;
+  font-weight: 400;
+}
+
+.chart .retrograde {
+  font-size: 6px;
+}
+
+.chart .lines {
+  fill: none;
+  stroke: var(--dim);
+  stroke-width: 0.8;
+}
+
+.chart .seventh-house {
+  fill: var(--bar);
+}
+
 .now-tag {
   padding: 0 0.5rem;
   border-radius: 0.3rem;
@@ -699,7 +762,6 @@ dt {
 
 .slots .limbs {
   margin: 0;
-  padding: 0.25rem 1rem 0.9rem;
 }
 
 .limbs {

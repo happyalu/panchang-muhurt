@@ -1,50 +1,57 @@
 "use strict";
 
 (() => {
-  // Names in the order used by the engine, which takes them by position.
-  const NAKSHATRAS = "Ashwini,Bharani,Krittika,Rohini,Mrigashira,Ardra,Punarvasu,Pushya,Ashlesha,Magha,Purva Phalguni,Uttara Phalguni,Hasta,Chitra,Swati,Vishakha,Anuradha,Jyeshtha,Moola,Purva Ashadha,Uttara Ashadha,Shravana,Dhanishtha,Shatabhisha,Purva Bhadrapada,Uttara Bhadrapada,Revati".split(",");
-  const RASHIS = "Aries,Taurus,Gemini,Cancer,Leo,Virgo,Libra,Scorpio,Sagittarius,Capricorn,Aquarius,Pisces".split(",");
-  const YOGAS = "Vishkambha,Priti,Ayushman,Saubhagya,Shobhana,Atiganda,Sukarma,Dhriti,Shoola,Ganda,Vriddhi,Dhruva,Vyaghata,Harshana,Vajra,Siddhi,Vyatipata,Variyan,Parigha,Shiva,Siddha,Sadhya,Shubha,Shukla,Brahma,Indra,Vaidhriti".split(",");
+  // Names used by the engine. The order is only for display.
+  const NAKSHATRAS = "ashwini bharani krittika rohini mrigashira ardra punarvasu pushya ashlesha magha purva_phalguni uttara_phalguni hasta chitra swati vishakha anuradha jyeshtha moola purva_ashadha uttara_ashadha shravana dhanishtha shatabhisha purva_bhadrapada uttara_bhadrapada revati".split(" ");
+  const RASHIS = "aries taurus gemini cancer leo virgo libra scorpio sagittarius capricorn aquarius pisces".split(" ");
+  const YOGAS = "vishkambha priti ayushman saubhagya shobhana atiganda sukarma dhriti shoola ganda vriddhi dhruva vyaghata harshana vajra siddhi vyatipata variyan parigha shiva siddha sadhya shubha shukla brahma indra vaidhriti".split(" ");
   // Traditionally inauspicious, so avoided unless someone chooses otherwise.
-  const BAD_YOGAS = ["Vishkambha", "Atiganda", "Shoola", "Ganda", "Vyaghata", "Vajra", "Vyatipata", "Parigha", "Vaidhriti"];
-  const WARAS = ["raviwara", "somawara", "mangalawara", "budhawara", "guruwara", "shukrawara", "shaniwara"];
+  const BAD_YOGAS = "vishkambha atiganda shoola ganda vyaghata vajra vyatipata parigha vaidhriti".split(" ");
+  const WARAS = "sunday monday tuesday wednesday thursday friday saturday".split(" ");
+  const GRAHAS = { sun: "Su", moon: "Mo", mars: "Ma", mercury: "Me", jupiter: "Ju", venus: "Ve", saturn: "Sa", rahu: "Ra", ketu: "Ke" };
 
   // Engine names that need more than capital letters and spaces.
   const LABELS = {
-    preeti: "Priti", vishaka: "Vishakha", mool: "Moola", shatabisha: "Shatabhisha",
-    krakacha_yoga: "Krakacha yoga", rikta_tithi: "Rikta tithi", sthir_karana: "Sthira karana",
-    vishti_karana: "Vishti karana", prohibited_yoga: "Yoga to avoid", bad_tarabala: "Weak tarabala",
-    prohibited_nakshatra: "Nakshatra to avoid", bad_chandrabala: "Weak chandrabala",
-    nakshatra_vish_ghati: "Visha ghati", nakshatra_ushna_ghati: "Ushna ghati",
-    sun_in_jup_sign: "Sun in Jupiter’s sign", bad_lagna: "Lagna type you avoid", ekargala: "Ekargala",
+    sunday: "Raviwara", monday: "Somawara", tuesday: "Mangalawara", wednesday: "Budhawara",
+    thursday: "Guruwara", friday: "Shukrawara", saturday: "Shaniwara",
+    yoga: "Yoga to avoid", nakshatra: "Nakshatra to avoid", lagna: "Lagna type you avoid",
+    tarabala: "Weak tarabala", chandrabala: "Weak chandrabala", sun_in_jupiter_sign: "Sun in Jupiter’s sign",
   };
 
   const RULES = [
-    { key: "no_krakach_yoga", label: "Krakacha yoga", on: true },
-    { key: "no_rikta_tithi", label: "Rikta tithi", on: true },
-    { key: "no_sthir_karan", label: "Sthira karana", on: true },
-    { key: "no_vishti_karan", label: "Vishti karana", on: true },
-    { key: "no_nakshatra_vish_ghati", label: "Visha ghati", on: true },
-    { key: "no_nakshatra_ushna_ghati", label: "Ushna ghati", on: true },
-    { key: "no_ekargala", label: "Ekargala", on: true },
-    { key: "sun_not_in_jup_sign", label: "Sun in Jupiter’s sign", on: true },
-    { key: "no_sthir_lagna", label: "Fixed lagna" },
-    { key: "no_chara_lagna", label: "Movable lagna" },
-    { key: "no_dvi_lagna", label: "Dual lagna" },
+    { key: "krakacha_yoga", on: true },
+    { key: "rikta_tithi", on: true },
+    { key: "sthira_karana", on: true },
+    { key: "vishti_karana", on: true },
+    { key: "visha_ghati", on: true },
+    { key: "ushna_ghati", on: true },
+    { key: "ekargala", on: true },
+    { key: "sun_in_jupiter_sign", on: true },
+    { key: "fixed_lagna", lagna: "fixed" },
+    { key: "movable_lagna", lagna: "movable" },
+    { key: "dual_lagna", lagna: "dual" },
   ];
 
-  // The five limbs of the panchanga, then the rashis.
+  // The five limbs of the panchanga, and the lagna.
   const LIMBS = [
-    ["wara", "Wara"], ["true_tithi", "Tithi"], ["nakshatra", "Nakshatra"], ["yoga", "Yoga"], ["karana", "Karana"],
-    ["lagna", "Lagna"], ["chandra_rashi", "Moon"], ["surya_rashi", "Sun"],
+    ["wara", "Wara"], ["tithi", "Tithi"], ["nakshatra", "Nakshatra"], ["yoga", "Yoga"], ["karana", "Karana"],
+    ["lagna", "Lagna"],
   ];
 
   const defaultFilters = () => ({
     rules: RULES.filter((rule) => rule.on).map((rule) => rule.key),
     natalNakshatras: [], natalRashis: [], houses: [4, 8, 12],
-    neverNakshatras: [], neverYogas: BAD_YOGAS.map((name) => YOGAS.indexOf(name)),
+    neverNakshatras: [], neverYogas: [...BAD_YOGAS],
   });
   const defaultSettings = () => ({ place: "Pune, India", lat: 18.5204, lon: 73.8567, autoZone: true, tz: 5.5, ...defaultFilters() });
+
+  // Version 0.0.4 saved these names, and list positions instead of names.
+  const OLD_RULES = {
+    no_krakach_yoga: "krakacha_yoga", no_rikta_tithi: "rikta_tithi", no_sthir_karan: "sthira_karana",
+    no_vishti_karan: "vishti_karana", no_nakshatra_vish_ghati: "visha_ghati", no_nakshatra_ushna_ghati: "ushna_ghati",
+    no_ekargala: "ekargala", sun_not_in_jup_sign: "sun_in_jupiter_sign",
+    no_sthir_lagna: "fixed_lagna", no_chara_lagna: "movable_lagna", no_dvi_lagna: "dual_lagna",
+  };
 
   const STORE = "panchanga-settings";
   function loadSettings() {
@@ -54,6 +61,12 @@
       for (const key of Object.keys(settings)) {
         if (key in saved && Array.isArray(saved[key]) === Array.isArray(settings[key])) settings[key] = saved[key];
       }
+      const known = (key, names) => (settings[key] = settings[key].map((name) => names[name] ?? name).filter((name) => names.includes(name)));
+      settings.rules = settings.rules.map((key) => OLD_RULES[key] ?? key).filter((key) => RULES.some((rule) => rule.key === key));
+      known("natalNakshatras", NAKSHATRAS);
+      known("natalRashis", RASHIS);
+      known("neverNakshatras", NAKSHATRAS);
+      known("neverYogas", YOGAS);
     } catch {
       // Storage can be blocked or damaged; the defaults still work.
     }
@@ -63,7 +76,7 @@
   const label = (name) =>
     LABELS[name] ?? name.split("_").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
 
-  // Dates. Julian days are turned into a Date whose UTC fields hold local time.
+  // Times are in seconds since 1970, UTC. Local time is held in the UTC fields of a Date.
   const pad = (number) => String(number).padStart(2, "0");
   // A zone is either a number of hours from UTC or a name such as "Asia/Kolkata".
   const zoneClocks = new Map();
@@ -91,10 +104,7 @@
     const noon = Date.parse(`${date}T12:00Z`);
     return zoneHours(zone, noon - zoneHours(zone, noon) * 3600000);
   };
-  const localTime = (jd, zone) => {
-    const time = Math.round((jd - 2440587.5) * 86400) * 1000;
-    return new Date(time + zoneHours(zone, time) * 3600000);
-  };
+  const localTime = (seconds, zone) => new Date(seconds * 1000 + zoneHours(zone, seconds * 1000) * 3600000);
   const isoDate = (date) => date.toISOString().slice(0, 10);
   const clock = (date) => `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
   const dateText = (date) =>
@@ -106,28 +116,104 @@
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   }
 
-  function durationText(days) {
-    const minutes = Math.round(days * 1440);
+  function durationText(seconds) {
+    const minutes = Math.round(seconds / 60);
     if (minutes < 1) return "under 1 min";
     const hours = Math.floor(minutes / 60);
     return [hours && `${hours} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
   }
 
-  // The date on which the Vedic day (sunrise to sunrise) of a slot began.
-  function vedicDate(span, tz) {
-    const begin = localTime(span.begin.jd_utc, tz);
-    return begin.getUTCDay() === WARAS.indexOf(span.panchanga.wara) ? begin : addDays(begin, -1);
+  // The date on which the Vedic day (sunrise to sunrise) of a block began.
+  function vedicDate(block, zone) {
+    const begin = localTime(block.begin, zone);
+    return begin.getUTCDay() === WARAS.indexOf(block.wara) ? begin : addDays(begin, -1);
   }
 
-  function timeRange(begin, end, tz, day) {
-    const mark = (jd) => {
-      const time = localTime(jd, tz);
+  function timeRange(begin, end, zone, day) {
+    const mark = (seconds) => {
+      const time = localTime(seconds, zone);
       return clock(time) + (isoDate(time) > day ? " (+1)" : "");
     };
     return `${mark(begin)} – ${mark(end)}`;
   }
 
-  const julianNow = () => Date.now() / 86400000 + 2440587.5;
+  const now = () => Date.now() / 1000;
+
+  // Houses count from the lagna, which is in house 1.
+  const houseOf = (rashi, lagna) => ((RASHIS.indexOf(rashi) - RASHIS.indexOf(lagna) + 12) % 12) + 1;
+  const inHouse = (block, house) => Object.keys(GRAHAS).filter((graha) => houseOf(block.grahas[graha], block.lagna) === house);
+
+  function seventhHouse(block) {
+    const names = inHouse(block, 7).map((graha) => label(graha) + (block.retrograde.includes(graha) ? " (R)" : ""));
+    return names.length ? names.join(", ") : "empty";
+  }
+
+  // The North Indian chart, drawn in a square of 200. Houses stay in place and
+  // carry the number of their rashi. For each house: its shape, the middle of
+  // that shape (or of its side along the edge), and the place of the number.
+  const HOUSES = [
+    ["middle", 100, 44, 100, 90], ["top", 50, 0, 50, 42], ["left", 0, 50, 41, 50], ["middle", 44, 100, 88, 100],
+    ["left", 0, 150, 41, 150], ["bottom", 50, 200, 50, 158], ["middle", 100, 156, 100, 110], ["bottom", 150, 200, 150, 158],
+    ["right", 200, 150, 159, 150], ["middle", 156, 100, 112, 100], ["right", 200, 50, 159, 50], ["top", 150, 0, 150, 42],
+  ];
+
+  // Where to write the grahas of a house, as distances from its middle. The
+  // triangles get narrower away from the edge, so their lines get shorter.
+  function grahaSpots(shape, count) {
+    const lines = (sizes, depths, gap) => {
+      const spots = [];
+      sizes.forEach((size, line) => {
+        const used = Math.min(size, count - spots.length);
+        for (let at = 0; at < used; at++) spots.push([(at - (used - 1) / 2) * gap, depths[line]]);
+      });
+      return spots;
+    };
+    if (shape === "middle") {
+      const rows = Math.ceil(count / 3);
+      return lines([3, 3, 3], [0, 1, 2].map((row) => (row - (rows - 1) / 2) * 12), 20);
+    }
+    if (shape === "top" || shape === "bottom") {
+      const spots = count <= 3 ? lines([3], [15], 20) : lines([4, 3, 2], [9, 20, 31], 18);
+      return shape === "top" ? spots : spots.map(([x, y]) => [x, -y]);
+    }
+    const spots = count <= 4 ? lines([4], [14], 12) : lines([6, 3], [11, 29], 10);
+    return spots.map(([along, depth]) => [shape === "left" ? depth : -depth, along]);
+  }
+
+  function chart(block) {
+    return HOUSES.map(([shape, x, y, numberX, numberY], index) => {
+      const grahas = inHouse(block, index + 1);
+      const spots = grahaSpots(shape, grahas.length);
+      return {
+        house: index + 1,
+        number: ((RASHIS.indexOf(block.lagna) + index) % 12) + 1,
+        numberX, numberY,
+        grahas: grahas.map((graha, at) => ({
+          name: GRAHAS[graha],
+          retrograde: block.retrograde.includes(graha),
+          x: x + spots[at][0],
+          y: y + spots[at][1],
+        })),
+      };
+    });
+  }
+
+  function chartText(block) {
+    const grahas = Object.keys(GRAHAS).map((graha) => `${label(graha)} in house ${houseOf(block.grahas[graha], block.lagna)}${block.retrograde.includes(graha) ? ", retrograde" : ""}`);
+    return `Chart with ${label(block.lagna)} lagna. ${grahas.join("; ")}.`;
+  }
+
+  // What is new in a block, compared with the one before.
+  function changes(block, previous) {
+    if (!previous) return "";
+    const list = LIMBS.filter(([key]) => previous[key] !== block[key]).map(([key, name]) => `${name} ${label(block[key])}`);
+    for (const graha of Object.keys(GRAHAS)) {
+      if (previous.grahas[graha] !== block.grahas[graha]) list.push(`${label(graha)} enters ${label(block.grahas[graha])}`);
+      const retrograde = block.retrograde.includes(graha);
+      if (previous.retrograde.includes(graha) !== retrograde) list.push(`${label(graha)} turns ${retrograde ? "retrograde" : "direct"}`);
+    }
+    return list.join(", ");
+  }
 
   // The lit part of the Moon, in a circle of radius 50, at the middle of a tithi.
   function moonShape(tithi, latitude) {
@@ -145,101 +231,98 @@
     };
   }
 
-  // Lays out a day's spans as rows of bars, placed in percent of the day.
-  function timeline(spans, tz) {
-    const begin = spans[0].begin.jd_utc;
-    const length = spans.at(-1).end.jd_utc - begin;
-    const at = (jd) => ((jd - begin) / length) * 100;
+  // Lays out a day's blocks as rows of bars, placed in percent of the day.
+  function timeline(blocks, zone) {
+    const { begin } = blocks[0];
+    const { end } = blocks.at(-1);
+    const at = (seconds) => ((seconds - begin) / (end - begin)) * 100;
 
     const row = (kind, name, valueOf, details) => {
       const parts = [];
       let last;
-      spans.forEach((span, slot) => {
-        const value = valueOf(span.panchanga);
+      blocks.forEach((block, slot) => {
+        const value = valueOf(block);
         if (parts.length && value === last) {
-          parts.at(-1).end = span.end.jd_utc;
+          parts.at(-1).end = block.end;
         } else {
-          parts.push({ slot, begin: span.begin.jd_utc, end: span.end.jd_utc, ...details(value) });
+          parts.push({ slot, begin: block.begin, end: block.end, ...details(value) });
           last = value;
         }
       });
       for (const part of parts) {
         part.at = at(part.begin);
         part.width = at(part.end) - part.at;
-        part.title = `${part.name ?? part.label}, ${clock(localTime(part.begin, tz))} – ${clock(localTime(part.end, tz))}`;
+        part.title = `${part.name ?? part.label}, ${clock(localTime(part.begin, zone))} – ${clock(localTime(part.end, zone))}`;
       }
       return { kind, label: name, parts };
     };
 
-    const isClear = (panchanga) => !Object.values(panchanga.dosha).some(Boolean);
+    const isClear = (block) => !block.doshas.length;
     const rows = [row("status", "Clear", isClear, (clear) => ({ clear, name: clear ? "Clear" : "Has a dosha", label: "" }))];
-    for (const [key, name] of LIMBS.slice(0, 6)) {
-      rows.push(row(key, name, (panchanga) => panchanga[key], (value) => ({
+    for (const [key, name] of LIMBS) {
+      rows.push(row(key, name, (block) => block[key], (value) => ({
         label: label(value), short: key === "lagna" ? label(value).slice(0, 3) : "",
       })));
     }
 
     const hours = [];
     const step = 3 * 3600000;
-    let block;
-    for (let jd = begin; at(jd) <= 100; jd += 1 / 96) {
-      const local = localTime(jd, tz).getTime();
-      if (block !== undefined && Math.floor(local / step) !== block) {
-        const mark = jd - (local % step) / 86400000;
-        if (at(mark) > 3 && at(mark) < 97) hours.push({ at: at(mark), label: clock(new Date(local - (local % step))).slice(0, 5) });
+    let period;
+    for (let time = begin; time <= end; time += 900) {
+      const local = localTime(time, zone).getTime();
+      if (period !== undefined && Math.floor(local / step) !== period) {
+        const mark = at(time - (local % step) / 1000);
+        if (mark > 3 && mark < 97) hours.push({ at: mark, label: clock(new Date(local - (local % step))).slice(0, 5) });
       }
-      block = Math.floor(local / step);
+      period = Math.floor(local / step);
     }
 
-    const clear = spans.reduce((sum, span) => sum + (isClear(span.panchanga) ? span.end.jd_utc - span.begin.jd_utc : 0), 0);
-    return {
-      begin, end: begin + length, rows, hours,
-      clear: clear ? `${durationText(clear)} clear` : "No clear time",
-    };
+    const clear = blocks.filter(isClear).reduce((sum, block) => sum + block.end - block.begin, 0);
+    return { begin, end, rows, hours, clear: clear ? `${durationText(clear)} clear` : "No clear time" };
   }
 
-  // Prepares engine spans for display. Values equal to the previous slot's are marked.
-  function describe(spans, tz) {
-    return spans.map((span, id) => {
-      const changed = LIMBS.filter(([key]) => id && spans[id - 1].panchanga[key] !== span.panchanga[key]);
-      const previous = spans[id - 1]?.panchanga;
-      const day = isoDate(vedicDate(span, tz));
+  // Prepares blocks for display. Values equal to those of the block before are marked.
+  function describe(blocks, zone) {
+    return blocks.map((block, id) => {
+      const previous = blocks[id - 1];
+      const day = isoDate(vedicDate(block, zone));
       return {
         id,
-        begin: span.begin.jd_utc,
-        end: span.end.jd_utc,
-        time: timeRange(span.begin.jd_utc, span.end.jd_utc, tz, day),
-        duration: durationText(span.end.jd_utc - span.begin.jd_utc),
-        doshas: Object.keys(span.panchanga.dosha).filter((key) => span.panchanga.dosha[key]).map(label),
-        changes: changed.map(([key, name]) => `${name} ${label(span.panchanga[key])}`).join(", "),
-        limbs: LIMBS.map(([key, name]) => ({
-          label: name, value: label(span.panchanga[key]), same: previous?.[key] === span.panchanga[key],
-        })),
+        block,
+        begin: block.begin,
+        end: block.end,
+        time: timeRange(block.begin, block.end, zone, day),
+        duration: durationText(block.end - block.begin),
+        doshas: block.doshas.map(label),
+        seventh: seventhHouse(block),
+        changes: changes(block, previous),
+        limbs: LIMBS.map(([key, name]) => ({ label: name, value: label(block[key]), same: previous?.[key] === block[key] })),
       };
     });
   }
 
-  // Joins slots that follow one another within the same Vedic day.
-  function joinWindows(spans, tz) {
+  // Joins blocks that follow one another within the same Vedic day.
+  function joinWindows(blocks, zone) {
     const windows = [];
     let current = null;
-    for (const span of spans) {
-      const date = vedicDate(span, tz);
+    for (const block of blocks) {
+      const date = vedicDate(block, zone);
       const day = isoDate(date);
-      const touches = current && Math.abs(span.begin.jd_utc - current.end) < 1 / 86400;
-      if (touches && current.day === day) {
-        current.end = span.end.jd_utc;
-        current.spans.push(span);
+      if (current && current.end === block.begin && current.day === day) {
+        current.end = block.end;
+        current.blocks.push(block);
       } else {
-        current = { id: windows.length, day, date: dateText(date), begin: span.begin.jd_utc, end: span.end.jd_utc, spans: [span] };
+        current = { id: windows.length, day, date: dateText(date), begin: block.begin, end: block.end, blocks: [block] };
         windows.push(current);
       }
     }
     for (const win of windows) {
+      const lagnas = (list) => [...new Set(list.map((block) => label(block.lagna)))].join(", ");
       win.length = win.end - win.begin;
-      win.time = timeRange(win.begin, win.end, tz, win.day);
+      win.time = timeRange(win.begin, win.end, zone, win.day);
       win.duration = durationText(win.length);
-      win.lagnas = [...new Set(win.spans.map((span) => label(span.panchanga.lagna)))].join(", ");
+      win.lagnas = lagnas(win.blocks);
+      win.seventhEmpty = lagnas(win.blocks.filter((block) => !inHouse(block, 7).length)) || "none";
     }
     return windows;
   }
@@ -248,7 +331,7 @@
   async function engineReady() {
     for (let waited = 0; waited < 10000; waited += 50) {
       const connected = window.isWebVersion || window.webui?.isConnected();
-      if (connected && window.getPanchanga && window.isSwiephAvailable) return;
+      if (connected && window.callEngine) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     throw new Error("the engine did not connect");
@@ -259,21 +342,42 @@
   const FAILED =
     "This could not be calculated. Check the place and dates. Places inside the Arctic and Antarctic circles are not supported.";
 
+  // An error whose message can be shown as it is.
+  class EngineError extends Error {}
+  const errorText = (error) => (error instanceof EngineError ? error.message : FAILED);
+
+  const KundaliChart = {
+    props: ["block"],
+    computed: {
+      houses() {
+        return chart(this.block);
+      },
+      text() {
+        return chartText(this.block);
+      },
+    },
+    template: "#kundali-chart",
+  };
+
   const app = Vue.createApp({
+    components: { KundaliChart },
+
     data() {
       return {
         settings: loadSettings(),
         tab: "day",
         day: today(), from: today(), to: today(1),
         setupOpen: false,
-        now: julianNow(),
+        now: now(),
         query: "", finding: false, matches: [], placeError: "",
         dayView: null, dayBusy: false,
+        openSlots: {},
         found: null, opened: {}, searching: false, order: "date", limit: 40,
         error: "",
-        showDataWarning: false,
+        builtInEphemeris: false,
+        dataWarningDismissed: false,
         isWeb: Boolean(window.isWebVersion),
-        rules: RULES,
+        rules: RULES.map(({ key }) => ({ key, label: label(key) })),
         peopleLists: [
           { key: "natalNakshatras", label: "Birth nakshatras", names: NAKSHATRAS },
           { key: "natalRashis", label: "Birth rashis", names: RASHIS },
@@ -286,6 +390,9 @@
     },
 
     computed: {
+      showDataWarning() {
+        return this.builtInEphemeris && !this.dataWarningDismissed;
+      },
       locationValid() {
         return within(this.settings.lat, 90) && within(this.settings.lon, 180);
       },
@@ -352,22 +459,24 @@
           count(neverNakshatras.length, "nakshatra", "nakshatras"),
         ].filter(Boolean).join(", ") || "Nothing";
       },
-      filters() {
-        const filters = {
-          good_tarabala_for: this.settings.natalNakshatras,
-          prohibited_nakshatra: this.settings.neverNakshatras,
-          prohibited_yoga: this.settings.neverYogas,
-          good_chandrabala_for: this.settings.natalRashis,
-          bad_chandrabala_houses: this.settings.houses,
+      avoid() {
+        const { rules, neverYogas, neverNakshatras, natalNakshatras, natalRashis, houses } = this.settings;
+        const chosen = RULES.filter(({ key }) => rules.includes(key));
+        return {
+          doshas: chosen.filter(({ lagna }) => !lagna).map(({ key }) => key),
+          lagnas: chosen.filter(({ lagna }) => lagna).map(({ lagna }) => lagna),
+          yogas: neverYogas,
+          nakshatras: neverNakshatras,
+          birth_nakshatras: natalNakshatras,
+          birth_rashis: natalRashis,
+          chandrabala_houses: houses,
         };
-        for (const { key } of RULES) filters[key] = this.settings.rules.includes(key);
-        return filters;
       },
       dayRequest() {
-        return this.placeValid && this.day ? this.request(0, this.day, this.day) : "";
+        return this.placeValid && this.day ? this.request(this.day, this.day, false) : "";
       },
       searchRequest() {
-        return this.canSearch ? this.request(1, this.from, this.to) : "";
+        return this.canSearch ? this.request(this.from, this.to, true) : "";
       },
       canSearch() {
         return Boolean(this.placeValid && this.from && this.to);
@@ -392,7 +501,7 @@
           groups.get(win.day).windows.push(win);
         }
         return [...groups.values()].map((group) => {
-          const { wara, uday_tithi } = group.windows[0].spans[0].panchanga;
+          const { wara, uday_tithi } = group.windows[0].blocks[0];
           return { ...group, detail: `${label(wara)}, ${label(uday_tithi)}` };
         });
       },
@@ -431,6 +540,7 @@
 
     methods: {
       today,
+      label,
 
       hoursFor(date) {
         return this.zone ? hoursOn(date, this.zone) : Number(this.settings.tz);
@@ -440,35 +550,49 @@
         this.settings.autoZone = true;
       },
       chosen(list) {
-        return this.settings[list.key].slice().sort((a, b) => a - b).map((index) => list.names[index]).join(", ") || "None";
+        return this.settings[list.key].slice().sort((a, b) => list.names.indexOf(a) - list.names.indexOf(b)).map(label).join(", ") || "None";
       },
       resetFilters() {
         Object.assign(this.settings, defaultFilters());
       },
       // Details are worked out when a window is first opened; there can be hundreds.
       showSlots(win, open) {
-        if (open) this.opened[win.id] ??= Vue.markRaw(describe(win.spans, this.found.tz));
+        if (open) this.opened[win.id] ??= Vue.markRaw(describe(win.blocks, this.found.zone));
       },
       stepDay(days) {
         // The date is midnight UTC, so stepping is safe across clock changes.
         this.day = isoDate(addDays(new Date(this.day || today()), days));
       },
 
-      request(mode, start, end) {
+      // The key of a calculation: the call to the engine, and the zone to show it in.
+      request(first, last, onlyClear) {
+        if (first > last) [first, last] = [last, first];
         const { lat, lon } = this.settings;
-        const tz = this.hoursFor(start);
+        const offset = (date) => Math.round(this.hoursFor(date) * 3600);
+        const midnight = (date) => Date.parse(date) / 1000 - offset(date);
         return JSON.stringify({
-          zone: this.zone || tz, // For display only; see compute.
-          lat: Number(lat), lon: Number(lon), tz,
-          start_date: start, end_date: end, max_results: 100, mode, filters: this.filters,
+          zone: this.zone || this.hoursFor(first),
+          call: {
+            blocks: {
+              from: midnight(first),
+              until: midnight(isoDate(addDays(new Date(last), 1))),
+              utc_offset: offset(first),
+              place: { lat: Number(lat), lon: Number(lon) },
+              only_clear: onlyClear,
+              avoid: this.avoid,
+            },
+          },
         });
       },
       async compute(request) {
         await engineReady();
-        const { zone, ...input } = JSON.parse(request);
-        const response = JSON.parse(await window.getPanchanga(JSON.stringify(input)));
-        if (response.err) throw new Error("engine reported an error");
-        return response.data;
+        const reply = JSON.parse(await window.callEngine(JSON.stringify(JSON.parse(request).call)));
+        if (reply.error) {
+          const { code, message } = reply.error;
+          throw code === "no_sunrise" ? new EngineError(message) : new Error(`${code}: ${message}`);
+        }
+        this.builtInEphemeris = reply.ok.ephemeris === "built_in";
+        return reply.ok.blocks;
       },
 
       dayHeading(date) {
@@ -491,29 +615,31 @@
       async showDay() {
         const request = this.dayRequest;
         if (!request || this.tab !== "day" || this.dayView?.request === request) return;
-        const { zone: tz } = JSON.parse(request);
+        const { zone, call } = JSON.parse(request);
         this.dayBusy = true;
         try {
-          const spans = await this.compute(request);
+          const blocks = await this.compute(request);
           if (request !== this.dayRequest) return; // A newer request is on its way.
-          const first = spans[0];
+          const first = blocks[0];
           this.error = "";
-          this.dayView = {
+          this.openSlots = {};
+          // Never edited, so keep Vue from tracking every field.
+          this.dayView = Vue.markRaw({
             request,
-            ...timeline(spans, tz),
-            ...this.dayHeading(vedicDate(first, tz)),
-            nakshatra: label(first.panchanga.nakshatra),
-            moon: moonShape(first.panchanga.uday_tithi, JSON.parse(request).lat),
-            wara: label(first.panchanga.wara),
-            tithi: label(first.panchanga.uday_tithi),
-            sunrise: clock(localTime(first.begin.jd_utc, tz)),
-            slots: describe(spans, tz),
-          };
+            ...timeline(blocks, zone),
+            ...this.dayHeading(vedicDate(first, zone)),
+            nakshatra: label(first.nakshatra),
+            moon: moonShape(first.uday_tithi, call.blocks.place.lat),
+            wara: label(first.wara),
+            tithi: label(first.uday_tithi),
+            sunrise: clock(localTime(first.begin, zone)),
+            slots: describe(blocks, zone),
+          });
         } catch (error) {
           if (request !== this.dayRequest) return;
           console.error(error);
           this.dayView = null;
-          this.error = FAILED;
+          this.error = errorText(error);
         } finally {
           if (request === this.dayRequest) this.dayBusy = false;
         }
@@ -521,19 +647,19 @@
 
       async search() {
         const request = this.searchRequest;
-        const { zone: tz } = JSON.parse(request);
+        const { zone } = JSON.parse(request);
         this.searching = true;
         this.error = "";
         try {
-          const spans = await this.compute(request);
+          const blocks = await this.compute(request);
           this.limit = 40;
           this.opened = {};
           // Large and never edited, so keep Vue from tracking every field.
-          this.found = Vue.markRaw({ request, tz, spans, windows: joinWindows(spans, tz) });
+          this.found = Vue.markRaw({ request, zone, blocks, windows: joinWindows(blocks, zone) });
         } catch (error) {
           console.error(error);
           this.found = null;
-          this.error = FAILED;
+          this.error = errorText(error);
         } finally {
           this.searching = false;
         }
@@ -564,16 +690,17 @@
       },
 
       downloadCsv() {
-        const { spans, tz } = this.found;
-        const moment = (jd) => {
-          const time = localTime(jd, tz);
+        const { blocks, zone } = this.found;
+        const moment = (seconds) => {
+          const time = localTime(seconds, zone);
           return `${isoDate(time)} ${clock(time)}`;
         };
         const rows = [
-          ["Begin Time", "End Time", "Wara", "Nakshatra", "Yoga", "Karana", "Uday Tithi", "True Tithi", "Lagna", "Chandra Rashi", "Surya Rashi"],
-          ...spans.map(({ begin, end, panchanga: p }) => [
-            moment(begin.jd_utc), moment(end.jd_utc),
-            ...[p.wara, p.nakshatra, p.yoga, p.karana, p.uday_tithi, p.true_tithi, p.lagna, p.chandra_rashi, p.surya_rashi].map(label),
+          ["Begin Time", "End Time", "Wara", "Nakshatra", "Yoga", "Karana", "Uday Tithi", "True Tithi", "Lagna", "Chandra Rashi", "Surya Rashi", "7th House"],
+          ...blocks.map((block) => [
+            moment(block.begin), moment(block.end),
+            ...[block.wara, block.nakshatra, block.yoga, block.karana, block.uday_tithi, block.tithi, block.lagna, block.grahas.moon, block.grahas.sun].map(label),
+            seventhHouse(block),
           ]),
         ];
         const csv = rows.map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n") + "\n";
@@ -583,20 +710,10 @@
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       },
-
-      async checkData() {
-        try {
-          await engineReady();
-          this.showDataWarning = !Number(await window.isSwiephAvailable());
-        } catch (error) {
-          console.error(error);
-        }
-      },
     },
 
     mounted() {
-      this.checkData();
-      setInterval(() => (this.now = julianNow()), 30000);
+      setInterval(() => (this.now = now()), 30000);
     },
   });
 

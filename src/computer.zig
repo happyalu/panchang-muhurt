@@ -4,283 +4,180 @@ const testing = std.testing;
 const panchanga = @import("panchanga.zig");
 const event = @import("event.zig");
 const time = @import("time.zig");
+const Ephemeris = @import("ephemeris/ephemeris.zig").Ephemeris;
 
-const ephemeris = @import("ephemeris/ephemeris.zig");
+pub const Query = struct {
+    /// Unix time. Covers each Vedic day whose sunrise is in this range,
+    /// including from but not until.
+    from: i64,
+    until: i64,
+    /// Seconds. Only used to find the local weekday at sunrise.
+    utc_offset: i32 = 0,
+    lat: f64,
+    lon: f64,
+};
 
-const ComputeOptions = struct {
-    begin: time.Time,
-    end: time.Time,
+/// Julian days, and the place.
+const Range = struct {
+    begin: f64,
+    end: f64,
     lon: f64 = 0,
     lat: f64 = 0,
+    utc_offset: i32 = 0,
 };
 
-const FilterOptions = struct {
-    dosha_options: panchanga.DoshaOptions = .{},
-    remove_dushit: bool = false,
+const second = 1.0 / 86400.0;
+
+pub const Computer = struct {
+    alloc: std.mem.Allocator,
+    eph: Ephemeris,
+    events: std.ArrayList(event.Span) = .empty,
+    all_blocks: std.ArrayList(event.Block) = .empty,
+
+    pub fn init(eph: Ephemeris, alloc: std.mem.Allocator) Computer {
+        return .{ .alloc = alloc, .eph = eph };
+    }
+
+    pub fn deinit(self: *Computer) void {
+        self.events.deinit(self.alloc);
+        self.all_blocks.deinit(self.alloc);
+    }
+
+    /// The result stays valid until the next call.
+    pub fn compute(self: *Computer, query: Query) ![]const event.Block {
+        self.events.clearRetainingCapacity();
+        self.all_blocks.clearRetainingCapacity();
+
+        const jd_until = time.jdFromUnix(query.until);
+        const range: Range = .{
+            .begin = try self.eph.getNextSunrise(time.jdFromUnix(query.from), query.lon, query.lat),
+            .end = try self.eph.getNextSunrise(jd_until, query.lon, query.lat),
+            .lon = query.lon,
+            .lat = query.lat,
+            .utc_offset = query.utc_offset,
+        };
+        if (range.begin >= jd_until) return &.{};
+
+        try self.addWaraEvents(range);
+        try self.addTithiKaranaEvents(range);
+        try self.addYogaEvents(range);
+        try self.addNakshatraEvents(range);
+        try self.addEkargalaEvents(range);
+        try self.addGrahaEvents(range);
+        try self.addLagnaEvents(range);
+        try event.apply(self.alloc, self.events.items, &self.all_blocks);
+
+        // Events can reach beyond the range, so leave out the blocks there.
+        const blocks = self.all_blocks.items;
+        var first: usize = 0;
+        while (first < blocks.len and julianDay(blocks[first].end) <= range.begin + 2 * second) first += 1;
+        var last = blocks.len;
+        while (last > first and julianDay(blocks[last - 1].begin) >= range.end - 2 * second) last -= 1;
+        return blocks[first..last];
+    }
+
+    fn julianDay(seconds: i64) f64 {
+        return @as(f64, @floatFromInt(seconds)) * second;
+    }
+
+    fn addEvent(self: *Computer, begin: f64, end: f64, e: event.Event) !void {
+        try self.events.append(self.alloc, .{ .begin = begin, .end = end, .event = e });
+    }
+
+    fn getTithi(self: Computer, jd: f64) !panchanga.Tithi {
+        const pos = try self.eph.getPosition(.{ .ptype = .moon_minus_sun }, jd);
+        return @fromBackingInt(@intFromFloat(pos.lon / (360.0 / 30.0)));
+    }
+
+    // Each wara lasts from one sunrise to the next.
+    fn addWaraEvents(self: *Computer, range: Range) !void {
+        // Start early enough to be sure to find the first sunrise again.
+        var sunrise = try self.eph.getNextSunrise(range.begin - 1.0 / 24.0, range.lon, range.lat);
+        while (sunrise < range.end - second) {
+            const next_sunrise = try self.eph.getNextSunrise(sunrise + 0.5, range.lon, range.lat);
+            const local: time.Time = .fromJdn(sunrise, @as(f64, @floatFromInt(range.utc_offset)) / 3600.0);
+            try self.addEvent(sunrise, next_sunrise, .{ .wara = .{
+                .wara = @fromBackingInt(local.dayOfWeek()),
+                .tithi = try self.getTithi(sunrise),
+            } });
+            sunrise = next_sunrise;
+        }
+    }
+
+    fn addTithiKaranaEvents(self: *Computer, range: Range) !void {
+        var iter = self.eph.splitPosition(range.begin, range.end, 360.0 / 60.0, .{ .ptype = .moon_minus_sun });
+        while (try iter.next()) |e| {
+            try self.addEvent(e.jd_start, e.jd_end, .{ .tithi_karana = .{
+                .tithi = @fromBackingInt(@intFromFloat(e.idx / 2)),
+                .karana = .fromIdx(@intFromFloat(e.idx)),
+            } });
+        }
+    }
+
+    fn addYogaEvents(self: *Computer, range: Range) !void {
+        var iter = self.eph.splitPosition(range.begin, range.end, 360.0 / 27.0, .{ .ptype = .moon_plus_sun });
+        while (try iter.next()) |e| {
+            try self.addEvent(e.jd_start, e.jd_end, .{ .yoga = .{ .yoga = @fromBackingInt(@intFromFloat(e.idx)) } });
+        }
+    }
+
+    fn addNakshatraEvents(self: *Computer, range: Range) !void {
+        // The visha and ushna ghatis are fractions of the whole nakshatra, so
+        // start two days early to include all of the first one.
+        var iter = self.eph.splitPosition(range.begin - 2, range.end, 360.0 / 27.0, .{ .ptype = .moon });
+        while (try iter.next()) |e| {
+            if (e.jd_end < range.begin) continue;
+
+            const nakshatra: panchanga.Nakshatra = @fromBackingInt(@intFromFloat(e.idx));
+            try self.addEvent(e.jd_start, e.jd_end, .{ .nakshatra = .{ .nakshatra = nakshatra } });
+
+            const ghati = (e.jd_end - e.jd_start) / 60.0;
+            const bounds = nakshatra.getGhatiBoundaries();
+            try self.addEvent(e.jd_start + bounds.vish[0] * ghati, e.jd_start + bounds.vish[1] * ghati, .{ .nakshatra = .{ .visha_ghati = true } });
+            try self.addEvent(e.jd_start + bounds.ushna[0] * ghati, e.jd_start + bounds.ushna[1] * ghati, .{ .nakshatra = .{ .ushna_ghati = true } });
+        }
+    }
+
+    fn addEkargalaEvents(self: *Computer, range: Range) !void {
+        var iter = self.eph.splitPosition(range.begin, range.end, 360.0 / 27.0, .{ .ptype = .sun });
+        while (try iter.next()) |e| {
+            // The nakshatra as far before Ashwini as the Sun's is after it.
+            const idx = 26.0 - e.idx;
+            try self.addEvent(e.jd_start, e.jd_end, .{ .ekargala = .{ .ekargala = @fromBackingInt(@intFromFloat(idx)) } });
+        }
+    }
+
+    fn addGrahaEvents(self: *Computer, range: Range) !void {
+        for (std.enums.values(panchanga.Graha)) |graha| {
+            // The Moon is too fast for splitMotion.
+            if (graha == .moon) continue;
+            var iter = self.eph.splitMotion(graha, range.begin, range.end);
+            while (try iter.next()) |e| {
+                try self.addEvent(e.jd_start, e.jd_end, .{ .graha = .{
+                    .graha = graha,
+                    .rashi = @fromBackingInt(e.motion.rashi),
+                    .retrograde = e.motion.retrograde,
+                } });
+            }
+        }
+
+        var iter = self.eph.splitPosition(range.begin, range.end, 360.0 / 12.0, .{ .ptype = .moon });
+        while (try iter.next()) |e| {
+            try self.addEvent(e.jd_start, e.jd_end, .{ .graha = .{ .graha = .moon, .rashi = @fromBackingInt(@intFromFloat(e.idx)) } });
+        }
+    }
+
+    fn addLagnaEvents(self: *Computer, range: Range) !void {
+        var iter = self.eph.splitPosition(range.begin, range.end, 360.0 / 12.0, .{ .ptype = .asc, .lon = range.lon, .lat = range.lat });
+        while (try iter.next()) |e| {
+            try self.addEvent(e.jd_start, e.jd_end, .{ .lagna = .{ .rashi = @fromBackingInt(@intFromFloat(e.idx)) } });
+        }
+    }
 };
 
-pub fn Computer(T: type) type {
-    return struct {
-        const Self = @This();
-        alloc: std.mem.Allocator,
-        eph: T,
-        events: std.ArrayList(event.Span),
-        spans: std.ArrayList(panchanga.Span),
-        spans_buf: std.ArrayList(panchanga.Span),
-        comp_opts: ComputeOptions,
-
-        pub fn init(eph: T, alloc: std.mem.Allocator) Self {
-            return .{
-                .alloc = alloc,
-                .eph = eph,
-                .events = .empty,
-                .spans = .empty,
-                .spans_buf = .empty,
-                .comp_opts = .{ .begin = time.Time.fromJdn(0, 0), .end = time.Time.fromJdn(0, 0) },
-            };
-        }
-
-        pub fn deinit(self: *Self) void {
-            self.events.deinit(self.alloc);
-            self.spans.deinit(self.alloc);
-            self.spans_buf.deinit(self.alloc);
-        }
-
-        fn getTithi(self: Self, jd: f64) !panchanga.Tithi {
-            const pos = try self.eph.getPosition(.{ .ptype = .moon_minus_sun }, jd);
-            const tithi: u5 = @intFromFloat(@divTrunc(pos.lon, 360.0 / 30.0));
-            return @fromBackingInt(tithi);
-        }
-
-        // If a date is given, we need to convert to sunrise-based timestamps.
-        pub fn dateToTimestamp(self: Self, opts: ComputeOptions) !ComputeOptions {
-            const sr1 = try self.eph.getNextSunrise(opts.begin.jdn(), opts.lon, opts.lat);
-            const sr2 = try self.eph.getNextSunrise(opts.end.jdn(), opts.lon, opts.lat);
-            const sr3 = try self.eph.getNextSunrise(sr2 + 0.5, opts.lon, opts.lat);
-
-            var out = opts;
-            out.begin = time.Time.fromJdn(sr1, opts.begin.tz);
-            out.end = time.Time.fromJdn(sr3, opts.begin.tz);
-            return out;
-        }
-
-        pub fn compute(self: *Self, date_opts: ComputeOptions) !void {
-            const opts = try self.dateToTimestamp(date_opts);
-            self.comp_opts = opts;
-
-            self.spans.clearRetainingCapacity();
-            self.events.clearRetainingCapacity();
-
-            var wara_opts = opts;
-            wara_opts.begin = time.Time.fromJdn(opts.begin.jdn() - 1.0 / 24.0, opts.begin.tz);
-            wara_opts.end = time.Time.fromJdn(opts.end.jdn() + 1.0 / 24.0, opts.end.tz);
-
-            try self.addWaraEvents(wara_opts);
-            try self.addTithiKaranaEvents(opts);
-            try self.addYogaEvents(opts);
-            try self.addNakshatraEvents(opts);
-            try self.addEkargalaEvents(opts);
-            try self.addSuryaRashiEvents(opts);
-            try self.addChandraRashiEvents(opts);
-            try self.addLagnaEvents(opts);
-            try event.apply(self.alloc, self.events.items, &self.spans);
-        }
-
-        pub fn results(self: *Self, filter_opts: FilterOptions) ![]panchanga.Span {
-            self.spans_buf.clearRetainingCapacity();
-
-            for (self.spans.items) |item| {
-                if (item.end.jdn() < self.comp_opts.begin.jdn() or std.math.approxEqAbs(f64, item.end.jdn(), self.comp_opts.begin.jdn(), 2.0 / 86400.0)) {
-                    continue;
-                }
-
-                if (item.begin.jdn() > self.comp_opts.end.jdn() or std.math.approxEqAbs(f64, item.begin.jdn(), self.comp_opts.end.jdn(), 2.0 / 86400.0)) {
-                    continue;
-                }
-
-                var x = item;
-                x.panchanga.computeDosha(filter_opts.dosha_options);
-                const d = x.panchanga.dosha;
-
-                var is_valid = true;
-
-                const dosha_info = @typeInfo(@TypeOf(d)).@"struct";
-                inline for (dosha_info.field_names, dosha_info.field_types) |field_name, field_type| {
-                    if (field_type == bool) {
-                        const value = @field(d, field_name);
-                        if (value) {
-                            is_valid = false;
-                            break;
-                        }
-                    }
-                }
-
-                if (!filter_opts.remove_dushit or is_valid) {
-                    try self.spans_buf.append(self.alloc, x);
-                }
-            }
-            return self.spans_buf.items;
-        }
-
-        fn addWaraEvents(self: *Self, opts: ComputeOptions) !void {
-            var jd = opts.begin.jdn();
-            var prev_sunrise: ?f64 = null;
-            var prev_wara: panchanga.Wara = undefined;
-            var prev_tithi: panchanga.Tithi = undefined;
-
-            while (jd < opts.end.jdn()) {
-                const next_sunrise = try self.eph.getNextSunrise(jd, opts.lon, opts.lat);
-                if (prev_sunrise) |p| {
-                    try self.events.append(self.alloc, .{
-                        .begin = time.Time.fromJdn(p, opts.begin.tz),
-                        .end = time.Time.fromJdn(next_sunrise, opts.begin.tz),
-                        .event = .{ .wara = .{ .wara = prev_wara, .tithi = prev_tithi } },
-                    });
-                }
-
-                prev_sunrise = next_sunrise;
-
-                prev_wara = @fromBackingInt(time.Time.fromJdn(prev_sunrise.?, opts.begin.tz).dayOfWeek());
-                prev_tithi = try self.getTithi(prev_sunrise.?);
-
-                jd = next_sunrise + 0.5;
-            }
-        }
-
-        fn addTithiKaranaEvents(self: *Self, opts: ComputeOptions) !void {
-            var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 60.0, .{ .ptype = .moon_minus_sun });
-
-            while (try iter.next()) |e| {
-                const cur_tithi: panchanga.Tithi = @fromBackingInt(@intFromFloat(e.idx / 2));
-                const cur_karana = panchanga.Karana.fromIdx(@as(u6, @intFromFloat(e.idx)));
-
-                try self.events.append(
-                    self.alloc,
-                    .{
-                        .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
-                        .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
-                        .event = .{ .tithi_karana = event.TithiKarana{ .tithi = cur_tithi, .karana = cur_karana } },
-                    },
-                );
-            }
-        }
-
-        fn addYogaEvents(self: *Self, opts: ComputeOptions) !void {
-            var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 27.0, .{ .ptype = .moon_plus_sun });
-
-            while (try iter.next()) |e| {
-                const cur_yoga: panchanga.Yoga = @fromBackingInt(@intFromFloat(e.idx));
-
-                try self.events.append(self.alloc, .{
-                    .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
-                    .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
-                    .event = .{ .yoga = event.Yoga{ .yoga = cur_yoga } },
-                });
-            }
-        }
-        fn addNakshatraEvents(self: *Self, opts: ComputeOptions) !void {
-            // For nakshatra vish/ushna ghati, we need to know full span of
-            // nakshtara, therefore, begin the calculation 2 days before the
-            // original start date and include the full length of the first
-            // nakshatra in calculation.
-            var iter = self.eph.splitPosition(opts.begin.jdn() - 2, opts.end.jdn(), 360.0 / 27.0, .{ .ptype = .moon });
-
-            while (try iter.next()) |e| {
-                const cur_nakshatra: panchanga.Nakshatra = @fromBackingInt(@intFromFloat(e.idx));
-                if (e.jd_end < opts.begin.jdn()) continue;
-
-                try self.events.append(self.alloc, .{
-                    .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
-                    .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
-                    .event = .{ .nakshatra = event.Nakshatra{ .nakshatra = cur_nakshatra } },
-                });
-
-                const cur_nakshatra_dur = e.jd_end - e.jd_start;
-                const cur_ghati_dur = cur_nakshatra_dur / 60.0;
-                const cur_ghati_map = cur_nakshatra.getGhatiBoundaries();
-
-                {
-                    const cur_vish_begin = e.jd_start + (cur_ghati_map.vish[0] * cur_ghati_dur);
-                    const cur_vish_end = e.jd_start + (cur_ghati_map.vish[1] * cur_ghati_dur);
-                    try self.events.append(self.alloc, .{
-                        .begin = time.Time.fromJdn(cur_vish_begin, opts.begin.tz),
-                        .end = time.Time.fromJdn(cur_vish_end, opts.begin.tz),
-                        .event = .{ .nakshatra = event.Nakshatra{ .vish_ghati = true } },
-                    });
-                }
-
-                {
-                    const cur_ushna_begin = e.jd_start + (cur_ghati_map.ushna[0] * cur_ghati_dur);
-                    const cur_ushna_end = e.jd_start + (cur_ghati_map.ushna[1] * cur_ghati_dur);
-                    try self.events.append(self.alloc, .{
-                        .begin = time.Time.fromJdn(cur_ushna_begin, opts.begin.tz),
-                        .end = time.Time.fromJdn(cur_ushna_end, opts.begin.tz),
-                        .event = .{ .nakshatra = event.Nakshatra{ .ushna_ghati = true } },
-                    });
-                }
-            }
-        }
-
-        fn addEkargalaEvents(self: *Self, opts: ComputeOptions) !void {
-            var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 27.0, .{ .ptype = .sun });
-
-            while (try iter.next()) |e| {
-                const sun_lon = 5 + e.idx * 360.0 / 27.0; // 5 is added because otherwise the truncated division rounds down incorrectly.
-                const ekargala_lon = 360.0 - sun_lon;
-                const ekargala_idx = @divTrunc(ekargala_lon, 360.0 / 27.0);
-
-                const cur_ekargala: panchanga.Nakshatra = @fromBackingInt(@intFromFloat(ekargala_idx));
-
-                try self.events.append(self.alloc, .{
-                    .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
-                    .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
-                    .event = .{ .ekargala = .{ .ekargala = cur_ekargala } },
-                });
-            }
-        }
-
-        fn addSuryaRashiEvents(self: *Self, opts: ComputeOptions) !void {
-            var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 12.0, .{ .ptype = .sun });
-
-            while (try iter.next()) |e| {
-                const cur_rashi: panchanga.Rashi = @fromBackingInt(@intFromFloat(e.idx));
-
-                try self.events.append(self.alloc, .{
-                    .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
-                    .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
-                    .event = .{ .rashi = .{ .surya = cur_rashi } },
-                });
-            }
-        }
-
-        fn addChandraRashiEvents(self: *Self, opts: ComputeOptions) !void {
-            var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 12.0, .{ .ptype = .moon });
-
-            while (try iter.next()) |e| {
-                const cur_rashi: panchanga.Rashi = @fromBackingInt(@intFromFloat(e.idx));
-
-                try self.events.append(self.alloc, .{
-                    .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
-                    .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
-                    .event = .{ .rashi = .{ .chandra = cur_rashi } },
-                });
-            }
-        }
-
-        fn addLagnaEvents(self: *Self, opts: ComputeOptions) !void {
-            var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 12.0, .{ .ptype = .asc, .lon = opts.lon, .lat = opts.lat });
-
-            while (try iter.next()) |e| {
-                const cur_rashi: panchanga.Rashi = @fromBackingInt(@intFromFloat(e.idx));
-
-                try self.events.append(self.alloc, .{
-                    .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
-                    .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
-                    .event = .{ .lagna = .{ .rashi = cur_rashi } },
-                });
-            }
-        }
-    };
+/// Local time in India, as a Julian day.
+fn ist(year: i32, month: u4, day: u5, hh: u5, mm: u6, ss: u6) f64 {
+    return time.Time.fromTimestamp(.{ .y = year, .m = month, .d = day, .hh = hh, .mm = mm, .ss = ss, .tz = 5.5 }).jd_utc;
 }
 
 fn expectEvents(expected: []const event.Span, actual: []const event.Span) !void {
@@ -288,44 +185,45 @@ fn expectEvents(expected: []const event.Span, actual: []const event.Span) !void 
 
     const tolerance = 2.0 / 86400.0;
     for (expected, actual) |e, a| {
-        errdefer std.debug.print("expected {f} - {f}, found {f} - {f}\n", .{ e.begin, e.end, a.begin, a.end });
+        errdefer std.debug.print("expected {d} - {d}, found {d} - {d}\n", .{ e.begin, e.end, a.begin, a.end });
         try testing.expectEqualDeep(e.event, a.event);
-        try testing.expectApproxEqAbs(e.begin.jdn(), a.begin.jdn(), tolerance);
-        try testing.expectApproxEqAbs(e.end.jdn(), a.end.jdn(), tolerance);
+        try testing.expectApproxEqAbs(e.begin, a.begin, tolerance);
+        try testing.expectApproxEqAbs(e.end, a.end, tolerance);
     }
 }
 
 test "wara events" {
-    const eph = try ephemeris.Swe.init("");
+    const eph = try Ephemeris.init("");
     defer eph.deinit();
-    var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+    var comp = Computer.init(eph, testing.allocator);
     defer comp.deinit();
 
     const pune_lat = 18 + 31.0 / 60.0;
     const pune_lon = 73 + 51.0 / 60.0;
 
     try comp.addWaraEvents(.{
-        .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .tz = 5.5 }),
-        .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 26, .tz = 5.5 }),
+        .begin = ist(2025, 7, 23, 0, 0, 0),
+        .end = ist(2025, 7, 26, 0, 0, 0),
         .lon = pune_lon,
         .lat = pune_lat,
+        .utc_offset = 19800,
     });
 
     const truth = &[_]event.Span{
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 6, .mm = 13, .ss = 1, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 6, .mm = 13, .ss = 22, .tz = 5.5 }),
-            .event = .{ .wara = .{ .wara = .budhawara, .tithi = .krishna_14 } },
+            .begin = ist(2025, 7, 23, 6, 13, 1),
+            .end = ist(2025, 7, 24, 6, 13, 22),
+            .event = .{ .wara = .{ .wara = .wednesday, .tithi = .krishna_14 } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 6, .mm = 13, .ss = 22, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 25, .hh = 6, .mm = 13, .ss = 42, .tz = 5.5 }),
-            .event = .{ .wara = .{ .wara = .guruwara, .tithi = .amavasya } },
+            .begin = ist(2025, 7, 24, 6, 13, 22),
+            .end = ist(2025, 7, 25, 6, 13, 42),
+            .event = .{ .wara = .{ .wara = .thursday, .tithi = .amavasya } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 25, .hh = 6, .mm = 13, .ss = 42, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 26, .hh = 6, .mm = 14, .ss = 2, .tz = 5.5 }),
-            .event = .{ .wara = .{ .wara = .shukrawara, .tithi = .shukla_1 } },
+            .begin = ist(2025, 7, 25, 6, 13, 42),
+            .end = ist(2025, 7, 26, 6, 14, 2),
+            .event = .{ .wara = .{ .wara = .friday, .tithi = .shukla_1 } },
         },
     };
 
@@ -333,40 +231,40 @@ test "wara events" {
 }
 
 test "tithi events" {
-    const eph = try ephemeris.Swe.init("");
+    const eph = try Ephemeris.init("");
     defer eph.deinit();
-    var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+    var comp = Computer.init(eph, testing.allocator);
     defer comp.deinit();
 
     try comp.addTithiKaranaEvents(.{
-        .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .tz = 5.5 }),
-        .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 25, .tz = 5.5 }),
+        .begin = ist(2025, 7, 23, 0, 0, 0),
+        .end = ist(2025, 7, 25, 0, 0, 0),
     });
 
     const truth = &[_]event.Span{
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 4, .mm = 40, .ss = 44, .tz = 5.5 }),
+            .begin = ist(2025, 7, 23, 0, 0, 0),
+            .end = ist(2025, 7, 23, 4, 40, 44),
             .event = .{ .tithi_karana = .{ .tithi = .krishna_13, .karana = .vanija } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 4, .mm = 40, .ss = 44, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 15, .mm = 32, .ss = 56, .tz = 5.5 }),
+            .begin = ist(2025, 7, 23, 4, 40, 44),
+            .end = ist(2025, 7, 23, 15, 32, 56),
             .event = .{ .tithi_karana = .{ .tithi = .krishna_14, .karana = .vishti } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 15, .mm = 32, .ss = 56, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 2, .mm = 29, .ss = 51, .tz = 5.5 }),
+            .begin = ist(2025, 7, 23, 15, 32, 56),
+            .end = ist(2025, 7, 24, 2, 29, 51),
             .event = .{ .tithi_karana = .{ .tithi = .krishna_14, .karana = .shakuni } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 2, .mm = 29, .ss = 51, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 13, .mm = 32, .ss = 29, .tz = 5.5 }),
+            .begin = ist(2025, 7, 24, 2, 29, 51),
+            .end = ist(2025, 7, 24, 13, 32, 29),
             .event = .{ .tithi_karana = .{ .tithi = .amavasya, .karana = .chatushpada } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 13, .mm = 32, .ss = 29, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 25, .hh = 0, .mm = 41, .ss = 48, .tz = 5.5 }),
+            .begin = ist(2025, 7, 24, 13, 32, 29),
+            .end = ist(2025, 7, 25, 0, 41, 48),
             .event = .{ .tithi_karana = .{ .tithi = .amavasya, .karana = .naga } },
         },
     };
@@ -375,30 +273,30 @@ test "tithi events" {
 }
 
 test "yoga events" {
-    const eph = try ephemeris.Swe.init("");
+    const eph = try Ephemeris.init("");
     defer eph.deinit();
-    var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+    var comp = Computer.init(eph, testing.allocator);
     defer comp.deinit();
 
     try comp.addYogaEvents(.{
-        .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .tz = 5.5 }),
-        .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 25, .tz = 5.5 }),
+        .begin = ist(2025, 7, 23, 0, 0, 0),
+        .end = ist(2025, 7, 25, 0, 0, 0),
     });
 
     const truth = &[_]event.Span{
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 12, .mm = 33, .ss = 34, .tz = 5.5 }),
+            .begin = ist(2025, 7, 23, 0, 0, 0),
+            .end = ist(2025, 7, 23, 12, 33, 34),
             .event = .{ .yoga = .{ .yoga = .vyaghata } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 12, .mm = 33, .ss = 34, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 9, .mm = 50, .ss = 11, .tz = 5.5 }),
+            .begin = ist(2025, 7, 23, 12, 33, 34),
+            .end = ist(2025, 7, 24, 9, 50, 11),
             .event = .{ .yoga = .{ .yoga = .harshana } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 9, .mm = 50, .ss = 11, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 25, .hh = 7, .mm = 27, .ss = 32, .tz = 5.5 }),
+            .begin = ist(2025, 7, 24, 9, 50, 11),
+            .end = ist(2025, 7, 25, 7, 27, 32),
             .event = .{ .yoga = .{ .yoga = .vajra } },
         },
     };
@@ -407,45 +305,45 @@ test "yoga events" {
 }
 
 test "nakshatra events" {
-    const eph = try ephemeris.Swe.init("");
+    const eph = try Ephemeris.init("");
     defer eph.deinit();
-    var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+    var comp = Computer.init(eph, testing.allocator);
     defer comp.deinit();
 
     try comp.addNakshatraEvents(.{
-        .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .tz = 5.5 }),
-        .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .tz = 5.5 }),
+        .begin = ist(2025, 7, 23, 0, 0, 0),
+        .end = ist(2025, 7, 24, 0, 0, 0),
     });
 
     const truth = &[_]event.Span{
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 22, .hh = 19, .mm = 24, .ss = 58, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 17, .mm = 54, .ss = 32, .tz = 5.5 }),
+            .begin = ist(2025, 7, 22, 19, 24, 58),
+            .end = ist(2025, 7, 23, 17, 54, 32),
             .event = .{ .nakshatra = .{ .nakshatra = .ardra } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 22, .hh = 23, .mm = 32, .ss = 23, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 1, .mm = 2, .ss = 21, .tz = 5.5 }),
-            .event = .{ .nakshatra = .{ .vish_ghati = true } },
+            .begin = ist(2025, 7, 22, 23, 32, 23),
+            .end = ist(2025, 7, 23, 1, 2, 21),
+            .event = .{ .nakshatra = .{ .visha_ghati = true } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 3, .mm = 17, .ss = 19, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 6, .mm = 39, .ss = 45, .tz = 5.5 }),
+            .begin = ist(2025, 7, 23, 3, 17, 19),
+            .end = ist(2025, 7, 23, 6, 39, 45),
             .event = .{ .nakshatra = .{ .ushna_ghati = true } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 17, .mm = 54, .ss = 32, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 16, .mm = 43, .ss = 52, .tz = 5.5 }),
+            .begin = ist(2025, 7, 23, 17, 54, 32),
+            .end = ist(2025, 7, 24, 16, 43, 52),
             .event = .{ .nakshatra = .{ .nakshatra = .punarvasu } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 5, .mm = 19, .ss = 12, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .hh = 6, .mm = 50, .ss = 30, .tz = 5.5 }),
-            .event = .{ .nakshatra = .{ .vish_ghati = true } },
+            .begin = ist(2025, 7, 24, 5, 19, 12),
+            .end = ist(2025, 7, 24, 6, 50, 30),
+            .event = .{ .nakshatra = .{ .visha_ghati = true } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 20, .mm = 45, .ss = 42, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 23, .mm = 36, .ss = 52, .tz = 5.5 }),
+            .begin = ist(2025, 7, 23, 20, 45, 42),
+            .end = ist(2025, 7, 23, 23, 36, 52),
             .event = .{ .nakshatra = .{ .ushna_ghati = true } },
         },
     };
@@ -454,20 +352,20 @@ test "nakshatra events" {
 }
 
 test "ekargala events" {
-    const eph = try ephemeris.Swe.init("");
+    const eph = try Ephemeris.init("");
     defer eph.deinit();
-    var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+    var comp = Computer.init(eph, testing.allocator);
     defer comp.deinit();
 
     try comp.addEkargalaEvents(.{
-        .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 10, .ss = 0, .tz = 5.5 }),
-        .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 7, .hh = 6, .mm = 10, .ss = 0, .tz = 5.5 }),
+        .begin = ist(2025, 7, 6, 6, 10, 0),
+        .end = ist(2025, 7, 7, 6, 10, 0),
     });
 
     const truth = &[_]event.Span{
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 10, .ss = 0, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 20, .hh = 5, .mm = 14, .ss = 1, .tz = 5.5 }),
+            .begin = ist(2025, 7, 6, 6, 10, 0),
+            .end = ist(2025, 7, 20, 5, 14, 1),
             .event = .{ .ekargala = .{ .ekargala = .uttara_ashadha } },
         },
     };
@@ -475,105 +373,74 @@ test "ekargala events" {
     try expectEvents(truth, comp.events.items);
 }
 
-test "surya rashi events" {
-    const eph = try ephemeris.Swe.init("");
+test "graha events" {
+    const eph = try Ephemeris.init("");
     defer eph.deinit();
-    var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+    var comp = Computer.init(eph, testing.allocator);
     defer comp.deinit();
 
-    try comp.addSuryaRashiEvents(.{
-        .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .tz = 5.5 }),
-        .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 8, .d = 7, .tz = 5.5 }),
-    });
+    try comp.addGrahaEvents(.{ .begin = ist(2025, 7, 6, 0, 0, 0), .end = ist(2025, 8, 7, 0, 0, 0) });
 
-    const truth = &[_]event.Span{
-        .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 16, .hh = 17, .mm = 23, .ss = 55, .tz = 5.5 }),
-            .event = .{ .rashi = .{ .surya = .gemini } },
-        },
-        .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 16, .hh = 17, .mm = 23, .ss = 55, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 8, .d = 17, .hh = 1, .mm = 44, .ss = 29, .tz = 5.5 }),
-            .event = .{ .rashi = .{ .surya = .cancer } },
-        },
+    const sun = [_]event.Span{
+        .{ .begin = ist(2025, 7, 6, 0, 0, 0), .end = ist(2025, 7, 16, 17, 23, 55), .event = .{ .graha = .{ .graha = .sun, .rashi = .gemini } } },
+        .{ .begin = ist(2025, 7, 16, 17, 23, 55), .end = ist(2025, 8, 7, 0, 0, 0), .event = .{ .graha = .{ .graha = .sun, .rashi = .cancer } } },
+    };
+    const moon = [_]event.Span{
+        .{ .begin = ist(2025, 7, 6, 0, 0, 0), .end = ist(2025, 7, 6, 16, 0, 59), .event = .{ .graha = .{ .graha = .moon, .rashi = .libra } } },
+        .{ .begin = ist(2025, 7, 6, 16, 0, 59), .end = ist(2025, 7, 9, 3, 15, 16), .event = .{ .graha = .{ .graha = .moon, .rashi = .scorpio } } },
+        .{ .begin = ist(2025, 7, 9, 3, 15, 16), .end = ist(2025, 7, 11, 12, 8, 40), .event = .{ .graha = .{ .graha = .moon, .rashi = .sagittarius } } },
     };
 
-    try expectEvents(truth, comp.events.items);
-}
+    var found: std.ArrayList(event.Span) = .empty;
+    defer found.deinit(testing.allocator);
+    for (comp.events.items) |e| if (e.event.graha.graha == .sun) try found.append(testing.allocator, e);
+    try expectEvents(&sun, found.items);
 
-test "chandra rashi events" {
-    const eph = try ephemeris.Swe.init("");
-    defer eph.deinit();
-    var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
-    defer comp.deinit();
-
-    try comp.addChandraRashiEvents(.{
-        .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .tz = 5.5 }),
-        .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 10, .tz = 5.5 }),
-    });
-
-    const truth = &[_]event.Span{
-        .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 16, .mm = 0, .ss = 59, .tz = 5.5 }),
-            .event = .{ .rashi = .{ .chandra = .libra } },
-        },
-        .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 16, .mm = 0, .ss = 59, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 9, .hh = 3, .mm = 15, .ss = 16, .tz = 5.5 }),
-            .event = .{ .rashi = .{ .chandra = .scorpio } },
-        },
-        .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 9, .hh = 3, .mm = 15, .ss = 16, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 11, .hh = 12, .mm = 8, .ss = 40, .tz = 5.5 }),
-            .event = .{ .rashi = .{ .chandra = .sagittarius } },
-        },
-    };
-
-    try expectEvents(truth, comp.events.items);
+    found.clearRetainingCapacity();
+    for (comp.events.items) |e| if (e.event.graha.graha == .moon) try found.append(testing.allocator, e);
+    try expectEvents(&moon, found.items[0..moon.len]);
 }
 
 test "lagna events" {
-    const eph = try ephemeris.Swe.init("");
+    const eph = try Ephemeris.init("");
     defer eph.deinit();
-    var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+    var comp = Computer.init(eph, testing.allocator);
     defer comp.deinit();
 
     const pune_lat = 18 + 31.0 / 60.0;
     const pune_lon = 73 + 51.0 / 60.0;
 
     try comp.addLagnaEvents(.{
-        .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
-        .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 8, .mm = 0, .ss = 0, .tz = 5.5 }),
+        .begin = ist(2025, 7, 6, 0, 0, 0),
+        .end = ist(2025, 7, 6, 8, 0, 0),
         .lon = pune_lon,
         .lat = pune_lat,
     });
 
     const truth = &[_]event.Span{
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 55, .ss = 24, .tz = 5.5 }),
+            .begin = ist(2025, 7, 6, 0, 0, 0),
+            .end = ist(2025, 7, 6, 0, 55, 24),
             .event = .{ .lagna = .{ .rashi = .pisces } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 0, .mm = 55, .ss = 24, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 2, .mm = 39, .ss = 17, .tz = 5.5 }),
+            .begin = ist(2025, 7, 6, 0, 55, 24),
+            .end = ist(2025, 7, 6, 2, 39, 17),
             .event = .{ .lagna = .{ .rashi = .aries } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 2, .mm = 39, .ss = 17, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 4, .mm = 39, .ss = 24, .tz = 5.5 }),
+            .begin = ist(2025, 7, 6, 2, 39, 17),
+            .end = ist(2025, 7, 6, 4, 39, 24),
             .event = .{ .lagna = .{ .rashi = .taurus } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 4, .mm = 39, .ss = 24, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 51, .ss = 56, .tz = 5.5 }),
+            .begin = ist(2025, 7, 6, 4, 39, 24),
+            .end = ist(2025, 7, 6, 6, 51, 56),
             .event = .{ .lagna = .{ .rashi = .gemini } },
         },
         .{
-            .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 51, .ss = 56, .tz = 5.5 }),
-            .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 9, .mm = 4, .ss = 47, .tz = 5.5 }),
+            .begin = ist(2025, 7, 6, 6, 51, 56),
+            .end = ist(2025, 7, 6, 9, 4, 47),
             .event = .{ .lagna = .{ .rashi = .cancer } },
         },
     };
@@ -582,25 +449,24 @@ test "lagna events" {
 }
 
 test "wara follows the local date in every timezone" {
-    const City = struct { lat: f64, lon: f64, tz: f64 };
+    const City = struct { lat: f64, lon: f64, utc_offset: i32 };
     const cities = [_]City{
-        .{ .lat = 18.52, .lon = 73.85, .tz = 5.5 }, // Pune
-        .{ .lat = 40.71, .lon = -74.0, .tz = -5 }, // New York
-        .{ .lat = 34.05, .lon = -118.24, .tz = -8 }, // Los Angeles
-        .{ .lat = -36.85, .lon = 174.76, .tz = 13 }, // Auckland
-        .{ .lat = 64.13, .lon = -21.9, .tz = 0 }, // Reykjavik
+        .{ .lat = 18.52, .lon = 73.85, .utc_offset = 19800 }, // Pune
+        .{ .lat = 40.71, .lon = -74.0, .utc_offset = -18000 }, // New York
+        .{ .lat = 34.05, .lon = -118.24, .utc_offset = -28800 }, // Los Angeles
+        .{ .lat = -36.85, .lon = 174.76, .utc_offset = 46800 }, // Auckland
+        .{ .lat = 64.13, .lon = -21.9, .utc_offset = 0 }, // Reykjavik
     };
     for (cities) |city| {
-        const eph = try ephemeris.Swe.init("");
+        const eph = try Ephemeris.init("");
         defer eph.deinit();
-        var comp = Computer(ephemeris.Swe).init(eph, testing.allocator);
+        var comp = Computer.init(eph, testing.allocator);
         defer comp.deinit();
 
         // 14 January 2026 is a Wednesday.
-        const date = time.Time.fromTimestamp(.{ .y = 2026, .m = 1, .d = 14, .tz = city.tz });
-        try comp.compute(.{ .begin = date, .end = date, .lat = city.lat, .lon = city.lon });
-        for (try comp.results(.{})) |span| {
-            try testing.expectEqual(.budhawara, span.panchanga.wara);
-        }
+        const midnight = 1768348800 - city.utc_offset;
+        const blocks = try comp.compute(.{ .from = midnight, .until = midnight + 86400, .utc_offset = city.utc_offset, .lat = city.lat, .lon = city.lon });
+        try testing.expect(blocks.len > 0);
+        for (blocks) |block| try testing.expectEqual(.wednesday, block.panchanga.wara);
     }
 }

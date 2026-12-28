@@ -41,8 +41,7 @@ pub fn main(init: std.process.Init) !void {
     defer alloc.free(ephe_path);
 
     var win = try webui.newWindow();
-    _ = try win.binding("getPanchanga", getPanchanga);
-    _ = try win.binding("isSwiephAvailable", isSwiephAvailable);
+    _ = try win.binding("callEngine", callEngine);
     // Browsers keep settings per address, so use the same port each time if it is free.
     win.setPort(47825) catch {};
     _ = try win.show(page_html);
@@ -50,22 +49,18 @@ pub fn main(init: std.process.Init) !void {
     webui.wait();
 }
 
-fn isSwiephAvailable(e: *webui.Event) void {
+fn callEngine(e: *webui.Event, request: [:0]const u8) void {
     engine_mutex.lockUncancelable(io);
     defer engine_mutex.unlock(io);
 
-    e.returnBool(api.isSwiephAvailable(ephe_path));
+    const reply = answer(request) catch return e.returnString("");
+    defer alloc.free(reply);
+    e.returnString(reply);
 }
 
-fn getPanchanga(e: *webui.Event, input_json: [:0]const u8) void {
-    engine_mutex.lockUncancelable(io);
-    defer engine_mutex.unlock(io);
-
-    var output: std.Io.Writer.Allocating = .init(alloc);
-    defer output.deinit();
-
-    api.getPanchanga(alloc, ephe_path, input_json, &output.writer) catch return e.returnString(api.error_json);
-    const json = output.toOwnedSliceSentinel(0) catch return e.returnString(api.error_json);
-    defer alloc.free(json);
-    e.returnString(json);
+fn answer(request: []const u8) ![:0]u8 {
+    var reply: std.Io.Writer.Allocating = .init(alloc);
+    defer reply.deinit();
+    try api.call(alloc, ephe_path, request, &reply.writer);
+    return reply.toOwnedSliceSentinel(0);
 }

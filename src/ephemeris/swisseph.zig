@@ -6,44 +6,27 @@ const testing = std.testing;
 const c = @import("swisseph_c");
 
 const ephemeris = @import("ephemeris.zig");
+const Graha = @import("../panchanga.zig").Graha;
 
-const SweErr = error{
-    Unknown,
+const Error = error{
     CalcFailure,
+    /// The Sun stays above or below the horizon.
+    NoSunrise,
 };
 
-const planet_map = blk: {
-    var map: [@typeInfo(ephemeris.Planet).@"enum".field_names.len]c_int = undefined;
-    map[
-        @backingInt(ephemeris.Planet.sun)
-    ] = c.SE_SUN;
-    map[
-        @backingInt(ephemeris.Planet.mercury)
-    ] = c.SE_MERCURY;
-    map[
-        @backingInt(ephemeris.Planet.venus)
-    ] = c.SE_VENUS;
-    map[
-        @backingInt(ephemeris.Planet.mars)
-    ] = c.SE_MARS;
-    map[
-        @backingInt(ephemeris.Planet.jupiter)
-    ] = c.SE_JUPITER;
-    map[
-        @backingInt(ephemeris.Planet.saturn)
-    ] = c.SE_SATURN;
-    map[
-        @backingInt(ephemeris.Planet.moon)
-    ] = c.SE_MOON;
-    map[
-        @backingInt(ephemeris.Planet.rahu)
-    ] = c.SE_MEAN_NODE;
-    map[
-        @backingInt(ephemeris.Planet.ketu)
-    ] = c.SE_MEAN_NODE;
-
-    break :blk map;
-};
+fn bodyNumber(graha: Graha) c_int {
+    return switch (graha) {
+        .sun => c.SE_SUN,
+        .moon => c.SE_MOON,
+        .mars => c.SE_MARS,
+        .mercury => c.SE_MERCURY,
+        .jupiter => c.SE_JUPITER,
+        .venus => c.SE_VENUS,
+        .saturn => c.SE_SATURN,
+        // Ketu is always opposite Rahu.
+        .rahu, .ketu => c.SE_MEAN_NODE,
+    };
+}
 
 // Without its files, swisseph switches to a built-in model and says so in the
 // flags it returns.
@@ -101,21 +84,22 @@ pub const Swe = struct {
         const ignore_param = 0;
         const retcode = c.swe_rise_trans(jd_start, c.SE_SUN, null, self.iflags, c.SE_CALC_RISE | c.SE_BIT_HINDU_RISING, lon_lat[0..].ptr, ignore_param, ignore_param, &jd_sunrise, &errmsg);
 
-        if (retcode == 0) return jd_sunrise;
-        return SweErr.CalcFailure;
+        return switch (retcode) {
+            0 => jd_sunrise,
+            -2 => Error.NoSunrise,
+            else => Error.CalcFailure,
+        };
     }
 
-    pub fn getPlanetPosition(self: *const @This(), planet: ephemeris.Planet, jd: f64) !ephemeris.Position {
-        const p = planet_map[@backingInt(planet)];
-
+    pub fn getGrahaPosition(self: *const @This(), graha: Graha, jd: f64) !ephemeris.Position {
         var result: [6]f64 = undefined;
         var errmsg: [c.AS_MAXCH]u8 = undefined;
-        const retcode = c.swe_calc_ut(jd, p, self.iflags | c.SEFLG_SPEED | c.SEFLG_TRUEPOS | c.SE_BIT_NO_REFRACTION, result[0..], &errmsg);
+        const retcode = c.swe_calc_ut(jd, bodyNumber(graha), self.iflags | c.SEFLG_SPEED | c.SEFLG_TRUEPOS | c.SEFLG_NOGDEFL, result[0..], &errmsg);
         if (retcode < 0) {
-            return SweErr.CalcFailure;
+            return Error.CalcFailure;
         }
 
-        if (planet == .ketu) {
+        if (graha == .ketu) {
             result[0] = @mod(180.0 + result[0], 360);
         }
 
@@ -130,7 +114,7 @@ pub const Swe = struct {
         var errmsg: [c.AS_MAXCH]u8 = undefined;
 
         const retcode = c.swe_houses_ex2(jd, self.iflags, lat, lon, 'W', cusps[0..], ascmc[0..], cusps_speed[0..], ascmc_speed[0..], &errmsg);
-        if (retcode < 0) return SweErr.CalcFailure;
+        if (retcode < 0) return Error.CalcFailure;
 
         return .{ .lon = ascmc[0], .speed = ascmc_speed[0] };
     }
@@ -164,10 +148,10 @@ test "calcNextSunrise" {
     try testing.expectApproxEqAbs(jd_expected, jd_actual, tolerance_1_second); // accurate to a second
 
     // verify that an error occurs if sun is circumpolar
-    try testing.expectError(SweErr.CalcFailure, swe.calcNextSunrise(jd_start, 0, 89));
+    try testing.expectError(Error.NoSunrise, swe.calcNextSunrise(jd_start, 0, 89));
 }
 
-test "getPlanetPosition" {
+test "getGrahaPosition" {
     const swe = try Swe.init("");
     try testing.expect(!swe.isMoshierFallback());
 
@@ -178,25 +162,25 @@ test "getPlanetPosition" {
     const jd = 2460879.5; // midnight UTC on Jul 23.
 
     const TestCase = struct {
-        planet: ephemeris.Planet,
+        graha: Graha,
         position: ephemeris.Position,
     };
 
     // These values are taken from Jyotish App unless specified otherwise.
     const cases = [_]TestCase{
-        .{ .planet = .sun, .position = .{ .lon = 96.2101, .speed = 0.9547 } },
-        .{ .planet = .moon, .position = .{ .lon = 72.6651, .speed = 14.3096 } },
-        .{ .planet = .mars, .position = .{ .lon = 146.5947, .speed = 0.6051 } },
-        .{ .planet = .mercury, .position = .{ .lon = 110.4281, .speed = -0.38 } }, // jyotish app speed: -0.345, this value taken from drik
-        .{ .planet = .jupiter, .position = .{ .lon = 75.5508, .speed = 0.2202 } },
-        .{ .planet = .venus, .position = .{ .lon = 56.4071, .speed = 1.1415 } },
-        .{ .planet = .saturn, .position = .{ .lon = 337.6371, .speed = -0.0167 } }, // jyotish app speed: -0.0158, this value taken from drik
-        .{ .planet = .rahu, .position = .{ .lon = 326.5334, .speed = -0.053 } },
-        .{ .planet = .ketu, .position = .{ .lon = 146.5334, .speed = -0.053 } },
+        .{ .graha = .sun, .position = .{ .lon = 96.2101, .speed = 0.9547 } },
+        .{ .graha = .moon, .position = .{ .lon = 72.6651, .speed = 14.3096 } },
+        .{ .graha = .mars, .position = .{ .lon = 146.5947, .speed = 0.6051 } },
+        .{ .graha = .mercury, .position = .{ .lon = 110.4281, .speed = -0.38 } }, // jyotish app speed: -0.345, this value taken from drik
+        .{ .graha = .jupiter, .position = .{ .lon = 75.5508, .speed = 0.2202 } },
+        .{ .graha = .venus, .position = .{ .lon = 56.4071, .speed = 1.1415 } },
+        .{ .graha = .saturn, .position = .{ .lon = 337.6371, .speed = -0.0167 } }, // jyotish app speed: -0.0158, this value taken from drik
+        .{ .graha = .rahu, .position = .{ .lon = 326.5334, .speed = -0.053 } },
+        .{ .graha = .ketu, .position = .{ .lon = 146.5334, .speed = -0.053 } },
     };
 
     for (cases) |case| {
-        const actual = try swe.getPlanetPosition(case.planet, jd);
+        const actual = try swe.getGrahaPosition(case.graha, jd);
         try std.testing.expectApproxEqRel(case.position.lon, actual.lon, tolerance_lon);
         try std.testing.expectApproxEqRel(case.position.speed, actual.speed, tolerance_speed);
     }

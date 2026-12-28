@@ -11,6 +11,13 @@ const Timestamp = struct {
     tz: f64 = 0,
 };
 
+/// Seconds between the start of Julian days and the start of Unix time.
+pub const unix_epoch = 210866760000;
+
+pub fn jdFromUnix(seconds: i64) f64 {
+    return @as(f64, @floatFromInt(seconds + unix_epoch)) / 86400.0;
+}
+
 pub const Time = struct {
     jd_utc: f64,
     tz: f64,

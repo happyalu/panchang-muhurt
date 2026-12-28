@@ -171,24 +171,21 @@ async function load() {
   return exports;
 }
 
-const calls = {
-  isSwiephAvailable: (engine) => (engine.isSwiephAvailable() ? 1 : 0),
-  getPanchanga(engine, json) {
-    const input = new TextEncoder().encode(json);
-    const ptr = engine.allocate(input.length);
-    if (!ptr) throw new Error("out of memory");
-    bytes(ptr, input.length).set(input);
-    const out = engine.getPanchanga(ptr, input.length);
-    engine.release(ptr, input.length);
-    return new TextDecoder().decode(bytes(out, engine.resultLength()));
-  },
-};
+function callEngine(engine, request) {
+  const input = new TextEncoder().encode(request);
+  const ptr = engine.allocate(input.length);
+  if (!ptr) throw new Error("out of memory");
+  bytes(ptr, input.length).set(input);
+  const reply = engine.call(ptr, input.length);
+  engine.release(ptr, input.length);
+  return new TextDecoder().decode(bytes(reply, engine.replyLength()));
+}
 
 const engine = load();
 
-onmessage = async ({ data: { id, name, arg } }) => {
+onmessage = async ({ data: { id, request } }) => {
   try {
-    postMessage({ id, result: calls[name](await engine, arg) });
+    postMessage({ id, reply: callEngine(await engine, request) });
   } catch (error) {
     postMessage({ id, error: String(error) });
   }

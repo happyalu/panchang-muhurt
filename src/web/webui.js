@@ -1,5 +1,5 @@
 // Stands in for the script that the desktop version gets from webui: provides
-// the same two functions, but runs the engine in a worker in this page.
+// the same function, but runs the engine in a worker in this page.
 (() => {
   window.isWebVersion = true;
 
@@ -17,20 +17,17 @@
     const { resolve, reject } = pending.get(data.id);
     pending.delete(data.id);
     if (data.error) reject(new Error(data.error));
-    else resolve(data.result);
+    else resolve(data.reply);
   };
   worker.onerror = (event) => {
     for (const { reject } of pending.values()) reject(new Error(event.message));
     pending.clear();
   };
 
-  const call = (name, arg) =>
+  window.callEngine = (request) =>
     new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject });
-      worker.postMessage({ id, name, arg });
+      worker.postMessage({ id, request });
     });
-
-  window.getPanchanga = (json) => call("getPanchanga", json);
-  window.isSwiephAvailable = () => call("isSwiephAvailable");
 })();

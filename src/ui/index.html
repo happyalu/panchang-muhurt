@@ -10,7 +10,7 @@
     <script src="vue.js"></script>
     <script src="tz-lookup.js"></script>
     <script defer src="app.js"></script>
-    <!-- Provides getPanchanga and isSwiephAvailable. -->
+    <!-- Provides callEngine. -->
     <script src="webui.js"></script>
   </head>
 
@@ -34,7 +34,7 @@
             <span class="url">https://github.com/aloistr/swisseph/archive/refs/heads/master.zip</span>
             and copy its “ephe” folder next to this program.
           </span>
-          <button class="quiet" @click="showDataWarning = false">Dismiss</button>
+          <button class="quiet" @click="dataWarningDismissed = true">Dismiss</button>
         </p>
 
         <details class="setup" :open="setupOpen" @toggle="setupOpen = $event.target.open">
@@ -86,7 +86,7 @@
               <p class="hint">Choose everyone’s birth nakshatra for tarabala, and birth rashi for chandrabala.</p>
               <details v-for="list in peopleLists" class="picker">
                 <summary>{{ list.label }} <span class="dim">{{ chosen(list) }}</span></summary>
-                <label v-for="(name, index) in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="index" />{{ name }}</label>
+                <label v-for="name in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="name" />{{ label(name) }}</label>
               </details>
               <div v-if="settings.natalRashis.length" class="houses">
                 <span>Moon not in house</span>
@@ -98,7 +98,7 @@
               <legend>Never use</legend>
               <details v-for="list in neverLists" class="picker">
                 <summary>{{ list.label }} <span class="dim">{{ chosen(list) }}</span></summary>
-                <label v-for="(name, index) in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="index" />{{ name }}</label>
+                <label v-for="name in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="name" />{{ label(name) }}</label>
               </details>
             </fieldset>
 
@@ -164,17 +164,21 @@
 
           <ol class="slots">
             <li v-for="slot in dayView.slots" :key="dayView.request + slot.id" :class="{ good: !slot.doshas.length }">
-              <details :id="'slot-' + slot.id">
+              <details :id="'slot-' + slot.id" @toggle="openSlots[slot.id] = $event.target.open">
                 <summary>
                   <strong>{{ slot.time }}</strong>
                   <span v-if="now >= slot.begin && now < slot.end" class="now-tag">Now</span>
                   <span class="duration">{{ slot.duration }}</span>
                   <span class="doshas">{{ slot.doshas.join(", ") || "Clear" }}</span>
                   <span v-if="slot.changes" class="changes">{{ slot.changes }}</span>
+                  <span class="seventh" :class="{ empty: slot.seventh === 'empty' }">7th house: {{ slot.seventh }}</span>
                 </summary>
-                <dl class="limbs">
-                  <div v-for="limb in slot.limbs" :class="{ same: limb.same }"><dt>{{ limb.label }}</dt><dd>{{ limb.value }}</dd></div>
-                </dl>
+                <div v-if="openSlots[slot.id]" class="details">
+                  <dl class="limbs">
+                    <div v-for="limb in slot.limbs" :class="{ same: limb.same }"><dt>{{ limb.label }}</dt><dd>{{ limb.value }}</dd></div>
+                  </dl>
+                  <kundali-chart :block="slot.block"></kundali-chart>
+                </div>
               </details>
             </li>
           </ol>
@@ -204,10 +208,15 @@
                 <strong>{{ win.time }}</strong>
                 <span class="duration">{{ win.duration }}</span>
                 <span class="dim lagnas">{{ win.lagnas }} lagna</span>
+                <span class="lagnas seventh" :class="{ empty: win.seventhEmpty !== 'none' }">7th house empty: {{ win.seventhEmpty }}</span>
               </summary>
               <div v-for="slot in opened[win.id]" class="part">
                 <h4>{{ slot.time }}</h4>
-                <dl class="limbs"><div v-for="limb in slot.limbs" :class="{ same: limb.same }"><dt>{{ limb.label }}</dt><dd>{{ limb.value }}</dd></div></dl>
+                <p class="seventh" :class="{ empty: slot.seventh === 'empty' }">7th house: {{ slot.seventh }}</p>
+                <div class="details">
+                  <dl class="limbs"><div v-for="limb in slot.limbs" :class="{ same: limb.same }"><dt>{{ limb.label }}</dt><dd>{{ limb.value }}</dd></div></dl>
+                  <kundali-chart :block="slot.block"></kundali-chart>
+                </div>
               </div>
             </details>
           </section>
@@ -220,5 +229,16 @@
         <a href="https://github.com/happyalu/panchang-muhurt" target="_blank" rel="noopener">Source code and licence</a>
       </footer>
     </div>
+
+    <template id="kundali-chart">
+      <svg class="chart" viewBox="-1 -1 202 202" role="img" :aria-label="text">
+        <path class="seventh-house" d="M100 100 50 150 100 200 150 150Z" />
+        <path class="lines" d="M0 0H200V200H0ZM0 0 200 200M200 0 0 200M100 0 0 100 100 200 200 100Z" />
+        <g v-for="house in houses" :key="house.house">
+          <text class="number" :x="house.numberX" :y="house.numberY">{{ house.number }}</text>
+          <text v-for="graha in house.grahas" :key="graha.name" :x="graha.x" :y="graha.y">{{ graha.name }}<tspan v-if="graha.retrograde" class="retrograde" dy="-3">R</tspan></text>
+        </g>
+      </svg>
+    </template>
   </body>
 </html>
