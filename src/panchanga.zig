@@ -217,6 +217,7 @@ pub const Dosha = enum {
     sun_in_jupiter_sign,
     lagna,
     ekargala,
+    occupied_house,
 };
 
 /// The doshas that are simply on or off. The others come from the lists in Avoid.
@@ -237,6 +238,8 @@ pub const Avoid = struct {
     yogas: []const Yoga = &.{},
     nakshatras: []const Nakshatra = &.{},
     lagnas: []const RashiQuality = &.{},
+    /// Houses from the lagna, from 1 to 12, that should have no graha in them.
+    occupied_houses: []const u4 = &.{},
 
     /// Everyone who needs good tarabala and chandrabala.
     birth_nakshatras: []const Nakshatra = &.{},
@@ -284,6 +287,7 @@ pub const Panchanga = struct {
         for (avoid.yogas) |yoga| if (self.yoga == yoga) found.insert(.yoga);
         for (avoid.nakshatras) |nakshatra| if (self.nakshatra == nakshatra) found.insert(.nakshatra);
         for (avoid.lagnas) |quality| if (self.lagna.quality() == quality) found.insert(.lagna);
+        for (avoid.occupied_houses) |house| if (self.isOccupied(house)) found.insert(.occupied_house);
 
         for (avoid.birth_nakshatras) |birth| switch (stepsBetween(birth, self.nakshatra) % 9) {
             0, 2, 4, 6 => found.insert(.tarabala),
@@ -306,6 +310,14 @@ pub const Panchanga = struct {
     fn isRikta(self: Panchanga) bool {
         const tithi: usize = @backingInt(self.uday_tithi);
         return self.uday_tithi == .amavasya or (tithi + 1) % 5 == 4;
+    }
+
+    /// Houses count from the lagna, which is in house 1.
+    fn isOccupied(self: Panchanga, house: u4) bool {
+        for (self.rashis.values) |rashi| {
+            if (stepsBetween(self.lagna, rashi) + 1 == house) return true;
+        }
+        return false;
     }
 
     fn isEkargala(self: Panchanga) bool {
@@ -394,4 +406,20 @@ test "panchanga dosha" {
             try testing.expect(!p.doshas(.{ .doshas = &.{.ekargala} }).contains(.ekargala));
         }
     }
+}
+
+test "occupied houses" {
+    // Taurus lagna, with only the Moon in the 7th house and only Saturn in the 11th.
+    var p: Panchanga = .{ .lagna = .taurus, .rashis = .initFill(.taurus) };
+    p.rashis.set(.moon, .scorpio);
+    p.rashis.set(.saturn, .pisces);
+
+    for (1..13) |house| {
+        const occupied = house == 1 or house == 7 or house == 11;
+        const found = p.doshas(.{ .occupied_houses = &.{@intCast(house)} });
+        try testing.expectEqual(occupied, found.contains(.occupied_house));
+    }
+    try testing.expect(p.doshas(.{ .occupied_houses = &.{ 6, 7, 8 } }).contains(.occupied_house));
+    try testing.expect(!p.doshas(.{ .occupied_houses = &.{ 6, 8 } }).contains(.occupied_house));
+    try testing.expect(!p.doshas(.{}).contains(.occupied_house));
 }

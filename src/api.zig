@@ -38,6 +38,9 @@ const BlocksRequest = struct {
         for (self.avoid.chandrabala_houses) |house| {
             if (house < 1 or house > 12) return "avoid.chandrabala_houses must be between 1 and 12";
         }
+        for (self.avoid.occupied_houses) |house| {
+            if (house < 1 or house > 12) return "avoid.occupied_houses must be between 1 and 12";
+        }
         return null;
     }
 };

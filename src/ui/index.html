@@ -37,74 +37,98 @@
           <button class="quiet" @click="dataWarningDismissed = true">Dismiss</button>
         </p>
 
-        <details class="setup" :open="setupOpen" @toggle="setupOpen = $event.target.open">
-          <summary>
-            <span class="where">
-              <strong>{{ settings.place || coordinateSummary }}</strong>
-              <span class="dim">{{ setupSummary }}</span>
-            </span>
-            <span class="change">{{ setupOpen ? "Close" : "Change" }}</span>
-          </summary>
+        <div ref="setup" class="setup">
+          <details :open="openPanel === 'place'" @toggle="panelToggled('place', $event.target.open)">
+            <summary>
+              <span class="where">
+                <strong>{{ settings.place || coordinateSummary }}</strong>
+                <span class="dim">{{ placeValid ? `UTC${zoneText}` : "Location needed" }}</span>
+              </span>
+              <span class="change">{{ openPanel === "place" ? "Close" : "Change" }}</span>
+            </summary>
 
-          <div class="setup-body">
-            <form class="place" @submit.prevent="findPlace">
-              <label class="field grow">
-                <span>Place</span>
-                <input v-model.trim="query" type="search" autocomplete="off" placeholder="City or town" />
-              </label>
-              <button type="submit" :disabled="!query || finding">{{ finding ? "Finding…" : "Find" }}</button>
-            </form>
+            <div class="setup-body">
+              <form class="place" @submit.prevent="findPlace">
+                <label class="field grow">
+                  <span>Place</span>
+                  <input v-model.trim="query" type="search" autocomplete="off" placeholder="City or town" />
+                </label>
+                <button type="submit" :disabled="!query || finding">{{ finding ? "Finding…" : "Find" }}</button>
+              </form>
 
-            <p v-if="placeError" class="notice bad" role="alert">{{ placeError }}</p>
-            <ul v-if="matches.length" class="matches">
-              <li v-for="match in matches"><button @click="choosePlace(match)">{{ match.display_name }}</button></li>
-              <li class="credit">Places © OpenStreetMap contributors</li>
-            </ul>
+              <p v-if="placeError" class="notice bad" role="alert">{{ placeError }}</p>
+              <ul v-if="matches.length" class="matches">
+                <li v-for="match in matches"><button @click="choosePlace(match)">{{ match.display_name }}</button></li>
+                <li class="credit">Places © OpenStreetMap contributors</li>
+              </ul>
 
-            <div class="row">
-              <label class="field"><span>Latitude</span><input v-model="settings.lat" type="number" step="any" min="-90" max="90" @input="movedByHand" /></label>
-              <label class="field"><span>Longitude</span><input v-model="settings.lon" type="number" step="any" min="-180" max="180" @input="movedByHand" /></label>
-              <label class="field"><span>Hours from UTC</span><input v-model="hours" type="number" step="any" min="-14" max="15" /></label>
-            </div>
-            <p v-if="zone" class="hint">Time zone: {{ zone.replaceAll("_", " ") }}, found from the location. Summer time is included.</p>
-            <p v-else-if="!settings.autoZone" class="hint">
-              These hours were set by hand and are used for every date.
-              <button class="quiet" @click="settings.autoZone = true">Use the location’s time zone</button>
-            </p>
-            <p v-if="!placeValid" class="notice warn" role="status">Enter a latitude, longitude and hours from UTC.</p>
-            <p v-if="zoneLooksWrong" class="notice warn" role="status">
-              UTC{{ zoneText }} looks wrong for this place. Set the hours from UTC for the dates you are viewing, including summer time.
-            </p>
-
-            <fieldset>
-              <legend>Doshas to avoid</legend>
-              <label v-for="rule in rules" class="chip"><input v-model="settings.rules" type="checkbox" :value="rule.key" />{{ rule.label }}</label>
-            </fieldset>
-
-            <fieldset>
-              <legend>People</legend>
-              <p class="hint">Choose everyone’s birth nakshatra for tarabala, and birth rashi for chandrabala.</p>
-              <details v-for="list in peopleLists" class="picker">
-                <summary>{{ list.label }} <span class="dim">{{ chosen(list) }}</span></summary>
-                <label v-for="name in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="name" />{{ label(name) }}</label>
-              </details>
-              <div v-if="settings.natalRashis.length" class="houses">
-                <span>Moon not in house</span>
-                <label v-for="house in [4, 8, 12]" class="chip"><input v-model="settings.houses" type="checkbox" :value="house" />{{ house }}</label>
+              <div class="row">
+                <label class="field"><span>Latitude</span><input v-model="settings.lat" type="number" step="any" min="-90" max="90" @input="movedByHand" /></label>
+                <label class="field"><span>Longitude</span><input v-model="settings.lon" type="number" step="any" min="-180" max="180" @input="movedByHand" /></label>
+                <label class="field"><span>Hours from UTC</span><input v-model="hours" type="number" step="any" min="-14" max="15" /></label>
               </div>
-            </fieldset>
+              <p v-if="zone" class="hint">Time zone: {{ zone.replaceAll("_", " ") }}, found from the location. Summer time is included.</p>
+              <p v-else-if="!settings.autoZone" class="hint">
+                These hours were set by hand and are used for every date.
+                <button class="quiet" @click="settings.autoZone = true">Use the location’s time zone</button>
+              </p>
+              <p v-if="!placeValid" class="notice warn" role="status">Enter a latitude, longitude and hours from UTC.</p>
+              <p v-if="zoneLooksWrong" class="notice warn" role="status">
+                UTC{{ zoneText }} looks wrong for this place. Set the hours from UTC for the dates you are viewing, including summer time.
+              </p>
 
-            <fieldset>
-              <legend>Never use</legend>
-              <details v-for="list in neverLists" class="picker">
-                <summary>{{ list.label }} <span class="dim">{{ chosen(list) }}</span></summary>
-                <label v-for="name in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="name" />{{ label(name) }}</label>
-              </details>
-            </fieldset>
+            </div>
+          </details>
 
-            <button class="quiet" @click="resetFilters">Reset to defaults</button>
-          </div>
-        </details>
+          <details :open="openPanel === 'filters'" @toggle="panelToggled('filters', $event.target.open)">
+            <summary>
+              <span class="where">
+                <strong>Avoiding</strong>
+                <span class="dim">{{ filterSummary }}</span>
+              </span>
+              <span class="change">{{ openPanel === "filters" ? "Close" : "Change" }}</span>
+            </summary>
+
+            <div class="setup-body">
+              <fieldset>
+                <legend>Doshas to avoid</legend>
+                <div class="chips"><label v-for="rule in rules" class="chip"><input v-model="settings.rules" type="checkbox" :value="rule.key" />{{ rule.label }}</label></div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Keep houses empty</legend>
+                <p class="hint">No graha, including Rahu and Ketu, in these houses from the lagna.</p>
+                <div class="chips numbers"><label v-for="house in 12" class="chip"><input v-model="settings.emptyHouses" type="checkbox" :value="house" :aria-label="`House ${house}`" />{{ house }}</label></div>
+              </fieldset>
+
+              <fieldset>
+                <legend>People</legend>
+                <p class="hint">Choose everyone’s birth nakshatra for tarabala, and birth rashi for chandrabala.</p>
+                <details v-for="list in peopleLists" class="picker">
+                  <summary>{{ list.label }} <span class="dim">{{ chosen(list) }}</span></summary>
+                  <div class="chips"><label v-for="name in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="name" />{{ label(name) }}</label></div>
+                </details>
+                <div v-if="settings.natalRashis.length" class="houses">
+                  <span>Moon not in house</span>
+                  <label v-for="house in [4, 8, 12]" class="chip"><input v-model="settings.houses" type="checkbox" :value="house" />{{ house }}</label>
+                </div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Never use</legend>
+                <details v-for="list in neverLists" class="picker">
+                  <summary>{{ list.label }} <span class="dim">{{ chosen(list) }}</span></summary>
+                  <div class="chips"><label v-for="name in list.names" class="chip"><input v-model="settings[list.key]" type="checkbox" :value="name" />{{ label(name) }}</label></div>
+                </details>
+              </fieldset>
+
+              <div class="actions">
+                <button class="quiet" :disabled="filtersAreDefault" @click="resetFilters">Reset to defaults</button>
+                <button class="primary" @click="closePanel">Done</button>
+              </div>
+            </div>
+          </details>
+        </div>
 
         <section v-if="tab === 'search'" class="panel">
           <div class="row dates">

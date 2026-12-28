@@ -252,7 +252,11 @@ summary strong {
   margin-bottom: 1rem;
 }
 
-.setup > summary {
+.setup > details + details {
+  border-top: 1px solid var(--line);
+}
+
+.setup > details > summary {
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -267,6 +271,9 @@ summary strong {
 .where > * {
   display: block;
   margin: 0;
+}
+
+.where strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -317,13 +324,28 @@ legend + * {
   font-size: 0.9375rem;
 }
 
+.chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.4rem;
+}
+
+.chips.numbers {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.hint + .chips,
+.picker .chips {
+  margin-top: 0.4rem;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  min-height: 2.5rem;
-  margin: 0 0.35rem 0.35rem 0;
-  padding: 0 0.75rem;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.2rem 0.6rem;
+  line-height: 1.2;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   cursor: pointer;
@@ -339,8 +361,63 @@ legend + * {
   margin: 0;
 }
 
+/* The number itself shows whether it is chosen. */
+.numbers .chip {
+  position: relative;
+  justify-content: center;
+}
+
+.numbers input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.numbers .chip:has(:checked) {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.numbers .chip:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.houses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .houses span {
-  margin-right: 0.75rem;
+  margin-right: 0.35rem;
+}
+
+.picker > summary {
+  min-height: 2.75rem;
+  padding: 0.6rem 0;
+}
+
+/* Stays in reach at the bottom of the screen while the filters are long. */
+.actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 -1rem -1rem;
+  padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 0.75rem 0.75rem;
+}
+
+.actions button {
+  flex: 1;
 }
 
 .notice {

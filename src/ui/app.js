@@ -40,7 +40,7 @@
 
   const defaultFilters = () => ({
     rules: RULES.filter((rule) => rule.on).map((rule) => rule.key),
-    natalNakshatras: [], natalRashis: [], houses: [4, 8, 12],
+    natalNakshatras: [], natalRashis: [], houses: [4, 8, 12], emptyHouses: [7],
     neverNakshatras: [], neverYogas: [...BAD_YOGAS],
   });
   const defaultSettings = () => ({ place: "Pune, India", lat: 18.5204, lon: 73.8567, autoZone: true, tz: 5.5, ...defaultFilters() });
@@ -142,6 +142,9 @@
   // Houses count from the lagna, which is in house 1.
   const houseOf = (rashi, lagna) => ((RASHIS.indexOf(rashi) - RASHIS.indexOf(lagna) + 12) % 12) + 1;
   const inHouse = (block, house) => Object.keys(GRAHAS).filter((graha) => houseOf(block.grahas[graha], block.lagna) === house);
+
+  // "6, 7 and 8"
+  const houseList = (houses) => [...houses].sort((a, b) => a - b).join(", ").replace(/, (\d+)$/, " and $1");
 
   function seventhHouse(block) {
     const names = inHouse(block, 7).map((graha) => label(graha) + (block.retrograde.includes(graha) ? " (R)" : ""));
@@ -282,7 +285,11 @@
   }
 
   // Prepares blocks for display. Values equal to those of the block before are marked.
-  function describe(blocks, zone) {
+  function describe(blocks, zone, emptyHouses) {
+    const doshaText = (block, dosha) => {
+      if (dosha !== "occupied_house") return label(dosha);
+      return `Graha in house ${houseList(emptyHouses.filter((house) => inHouse(block, house).length))}`;
+    };
     return blocks.map((block, id) => {
       const previous = blocks[id - 1];
       const day = isoDate(vedicDate(block, zone));
@@ -293,7 +300,7 @@
         end: block.end,
         time: timeRange(block.begin, block.end, zone, day),
         duration: durationText(block.end - block.begin),
-        doshas: block.doshas.map(label),
+        doshas: block.doshas.map((dosha) => doshaText(block, dosha)),
         seventh: seventhHouse(block),
         changes: changes(block, previous),
         limbs: LIMBS.map(([key, name]) => ({ label: name, value: label(block[key]), same: previous?.[key] === block[key] })),
@@ -367,7 +374,7 @@
         settings: loadSettings(),
         tab: "day",
         day: today(), from: today(), to: today(1),
-        setupOpen: false,
+        openPanel: "", // "place" or "filters"
         now: now(),
         query: "", finding: false, matches: [], placeError: "",
         dayView: null, dayBusy: false,
@@ -439,17 +446,12 @@
         const { lat, lon } = this.settings;
         return `${Math.abs(lat).toFixed(2)}°${lat < 0 ? "S" : "N"} ${Math.abs(lon).toFixed(2)}°${lon < 0 ? "W" : "E"}, UTC${this.zoneText}`;
       },
-      setupSummary() {
-        if (!this.placeValid) return "Location needed";
-        const summary = this.filterSummary;
-        return `UTC${this.zoneText} · ${summary === "Nothing" ? "Nothing avoided" : `Avoiding ${summary}`}`;
-      },
       nowAt() {
         const { begin, end } = this.dayView;
         return this.now >= begin && this.now < end ? ((this.now - begin) / (end - begin)) * 100 : null;
       },
       filterSummary() {
-        const { rules, natalNakshatras, natalRashis, neverNakshatras, neverYogas } = this.settings;
+        const { rules, natalNakshatras, natalRashis, neverNakshatras, neverYogas, emptyHouses } = this.settings;
         const count = (number, one, many) => number && `${number} ${number === 1 ? one : many}`;
         return [
           count(rules.length, "dosha", "doshas"),
@@ -457,14 +459,20 @@
           count(natalRashis.length, "birth rashi", "birth rashis"),
           count(neverYogas.length, "yoga", "yogas"),
           count(neverNakshatras.length, "nakshatra", "nakshatras"),
+          emptyHouses.length && `grahas in house ${houseList(emptyHouses)}`,
         ].filter(Boolean).join(", ") || "Nothing";
       },
+      filtersAreDefault() {
+        const sorted = (list) => JSON.stringify([...list].sort());
+        return Object.entries(defaultFilters()).every(([key, list]) => sorted(list) === sorted(this.settings[key]));
+      },
       avoid() {
-        const { rules, neverYogas, neverNakshatras, natalNakshatras, natalRashis, houses } = this.settings;
+        const { rules, neverYogas, neverNakshatras, natalNakshatras, natalRashis, houses, emptyHouses } = this.settings;
         const chosen = RULES.filter(({ key }) => rules.includes(key));
         return {
           doshas: chosen.filter(({ lagna }) => !lagna).map(({ key }) => key),
           lagnas: chosen.filter(({ lagna }) => lagna).map(({ lagna }) => lagna),
+          occupied_houses: emptyHouses,
           yogas: neverYogas,
           nakshatras: neverNakshatras,
           birth_nakshatras: natalNakshatras,
@@ -525,7 +533,7 @@
       zoneLooksWrong: {
         immediate: true,
         handler(wrong) {
-          if (wrong || !this.placeValid) this.setupOpen = true;
+          if (wrong || !this.placeValid) this.openPanel = "place";
         },
       },
       dayRequest: { immediate: true, handler: "scheduleDay" },
@@ -552,12 +560,24 @@
       chosen(list) {
         return this.settings[list.key].slice().sort((a, b) => list.names.indexOf(a) - list.names.indexOf(b)).map(label).join(", ") || "None";
       },
+      // Opening one panel closes the other, whose toggle event comes later.
+      panelToggled(panel, open) {
+        if (open) this.openPanel = panel;
+        else if (this.openPanel === panel) this.openPanel = "";
+      },
+      async closePanel() {
+        this.openPanel = "";
+        await this.$nextTick();
+        // The button was far down the page.
+        this.$refs.setup.scrollIntoView({ block: "start" });
+        this.$refs.setup.querySelector("details:last-child summary").focus({ preventScroll: true });
+      },
       resetFilters() {
         Object.assign(this.settings, defaultFilters());
       },
       // Details are worked out when a window is first opened; there can be hundreds.
       showSlots(win, open) {
-        if (open) this.opened[win.id] ??= Vue.markRaw(describe(win.blocks, this.found.zone));
+        if (open) this.opened[win.id] ??= Vue.markRaw(describe(win.blocks, this.found.zone, []));
       },
       stepDay(days) {
         // The date is midnight UTC, so stepping is safe across clock changes.
@@ -633,7 +653,7 @@
             wara: label(first.wara),
             tithi: label(first.uday_tithi),
             sunrise: clock(localTime(first.begin, zone)),
-            slots: describe(blocks, zone),
+            slots: describe(blocks, zone, call.blocks.avoid.occupied_houses),
           });
         } catch (error) {
           if (request !== this.dayRequest) return;
