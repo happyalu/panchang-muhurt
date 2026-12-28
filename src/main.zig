@@ -3,6 +3,7 @@ const page_html: [:0]const u8 = blk: {
     var html: []const u8 = @embedFile("ui/index.html");
     html = inlined(html, "<link rel=\"stylesheet\" href=\"style.css\" />", "<style>", @embedFile("ui/style.css"), "</style>");
     html = inlined(html, "<script src=\"vue.js\"></script>", "<script>", @embedFile("ui/vendor/vue.js"), "</script>");
+    html = inlined(html, "<script src=\"tz-lookup.js\"></script>", "<script>", @embedFile("ui/vendor/tz-lookup.js"), "</script>");
     // This script needs the page to exist, so it goes last.
     html = inlined(html, "<script defer src=\"app.js\"></script>", "", "", "");
     html = inlined(html, "</body>", "<script>", @embedFile("ui/app.js"), "</script></body>");

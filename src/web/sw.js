@@ -2,7 +2,7 @@
 // from the network when possible, so an update needs no version number here.
 const CACHE = "app";
 const FILES = [
-  "./", "style.css", "vue.js", "app.js", "webui.js", "worker.js", "engine.wasm",
+  "./", "style.css", "vue.js", "tz-lookup.js", "app.js", "webui.js", "worker.js", "engine.wasm",
   "manifest.webmanifest", "icon-192.png", "icon-512.png",
 ];
 

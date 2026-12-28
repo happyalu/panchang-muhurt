@@ -44,7 +44,7 @@
     natalNakshatras: [], natalRashis: [], houses: [4, 8, 12],
     neverNakshatras: [], neverYogas: BAD_YOGAS.map((name) => YOGAS.indexOf(name)),
   });
-  const defaultSettings = () => ({ place: "Pune, India", lat: 18.5204, lon: 73.8567, tz: 5.5, ...defaultFilters() });
+  const defaultSettings = () => ({ place: "Pune, India", lat: 18.5204, lon: 73.8567, autoZone: true, tz: 5.5, ...defaultFilters() });
 
   const STORE = "panchanga-settings";
   function loadSettings() {
@@ -65,7 +65,36 @@
 
   // Dates. Julian days are turned into a Date whose UTC fields hold local time.
   const pad = (number) => String(number).padStart(2, "0");
-  const localTime = (jd, tz) => new Date(Math.round((jd - 2440587.5 + tz / 24) * 86400) * 1000);
+  // A zone is either a number of hours from UTC or a name such as "Asia/Kolkata".
+  const zoneClocks = new Map();
+  function zoneHours(zone, time) {
+    if (typeof zone === "number") return zone;
+    if (!zoneClocks.has(zone)) {
+      const format = new Intl.DateTimeFormat("en-US", {
+        timeZone: zone, hourCycle: "h23", era: "short",
+        year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+      });
+      zoneClocks.set(zone, { format, known: new Map() });
+    }
+    const { format, known } = zoneClocks.get(zone);
+    // Clocks only change on a quarter of an hour, and asking the browser is slow.
+    const quarter = Math.floor(time / 900000);
+    if (!known.has(quarter)) {
+      const parts = Object.fromEntries(format.formatToParts(quarter * 900000).map(({ type, value }) => [type, Number(value)]));
+      const local = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+      known.set(quarter, (local - quarter * 900000) / 3600000);
+    }
+    return known.get(quarter);
+  }
+  // Hours from UTC at noon on a date.
+  const hoursOn = (date, zone) => {
+    const noon = Date.parse(`${date}T12:00Z`);
+    return zoneHours(zone, noon - zoneHours(zone, noon) * 3600000);
+  };
+  const localTime = (jd, zone) => {
+    const time = Math.round((jd - 2440587.5) * 86400) * 1000;
+    return new Date(time + zoneHours(zone, time) * 3600000);
+  };
   const isoDate = (date) => date.toISOString().slice(0, 10);
   const clock = (date) => `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
   const dateText = (date) =>
@@ -151,11 +180,15 @@
     }
 
     const hours = [];
-    const step = 3 / 24;
-    for (let local = Math.ceil((begin + 0.5 + tz / 24) / step) * step; ; local += step) {
-      const jd = local - 0.5 - tz / 24;
-      if (at(jd) > 97) break;
-      if (at(jd) > 3) hours.push({ at: at(jd), label: clock(localTime(jd, tz)).slice(0, 5) });
+    const step = 3 * 3600000;
+    let block;
+    for (let jd = begin; at(jd) <= 100; jd += 1 / 96) {
+      const local = localTime(jd, tz).getTime();
+      if (block !== undefined && Math.floor(local / step) !== block) {
+        const mark = jd - (local % step) / 86400000;
+        if (at(mark) > 3 && at(mark) < 97) hours.push({ at: at(mark), label: clock(new Date(local - (local % step))).slice(0, 5) });
+      }
+      block = Math.floor(local / step);
     }
 
     const clear = spans.reduce((sum, span) => sum + (isClear(span.panchanga) ? span.end.jd_utc - span.begin.jd_utc : 0), 0);
@@ -221,6 +254,8 @@
     throw new Error("the engine did not connect");
   }
 
+  const within = (value, limit) => value !== "" && value !== null && Math.abs(value) <= limit;
+
   const FAILED =
     "This could not be calculated. Check the place and dates. Places inside the Arctic and Antarctic circles are not supported.";
 
@@ -251,18 +286,45 @@
     },
 
     computed: {
+      locationValid() {
+        return within(this.settings.lat, 90) && within(this.settings.lon, 180);
+      },
       placeValid() {
-        const within = (value, limit) => value !== "" && value !== null && Math.abs(value) <= limit;
-        return within(this.settings.lat, 90) && within(this.settings.lon, 180) && within(this.settings.tz, 14);
+        return this.locationValid && within(this.hours, 16);
+      },
+      // The location's time zone, or "" when the hours are set by hand.
+      zone() {
+        if (!this.settings.autoZone || !this.locationValid) return "";
+        try {
+          const zone = tzlookup(this.settings.lat, this.settings.lon);
+          zoneHours(zone, 0);
+          return zone;
+        } catch (error) {
+          console.warn("No time zone for this location:", error);
+          return "";
+        }
+      },
+      // Hours from UTC on the date being viewed.
+      hours: {
+        get() {
+          return this.zone ? Number(this.hoursFor(this.shownDate).toFixed(2)) : this.settings.tz;
+        },
+        set(hours) {
+          this.settings.tz = hours;
+          this.settings.autoZone = false;
+        },
+      },
+      shownDate() {
+        return (this.tab === "day" ? this.day : this.from) || today();
       },
       zoneText() {
-        const minutes = Math.round(Math.abs(this.settings.tz) * 60);
-        return `${this.settings.tz < 0 ? "−" : "+"}${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
+        const minutes = Math.round(Math.abs(this.hours) * 60);
+        return `${this.hours < 0 ? "−" : "+"}${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
       },
       // Clock time rarely strays more than three hours from the sun.
       zoneLooksWrong() {
-        if (!this.placeValid) return false;
-        const gap = Math.abs(this.settings.tz - this.settings.lon / 15);
+        if (!this.placeValid || this.zone) return false;
+        const gap = Math.abs(this.hours - this.settings.lon / 15);
         return Math.min(gap, 24 - gap) > 3.25;
       },
       coordinateSummary() {
@@ -370,6 +432,13 @@
     methods: {
       today,
 
+      hoursFor(date) {
+        return this.zone ? hoursOn(date, this.zone) : Number(this.settings.tz);
+      },
+      movedByHand() {
+        this.settings.place = "";
+        this.settings.autoZone = true;
+      },
       chosen(list) {
         return this.settings[list.key].slice().sort((a, b) => a - b).map((index) => list.names[index]).join(", ") || "None";
       },
@@ -386,15 +455,18 @@
       },
 
       request(mode, start, end) {
-        const { lat, lon, tz } = this.settings;
+        const { lat, lon } = this.settings;
+        const tz = this.hoursFor(start);
         return JSON.stringify({
-          lat: Number(lat), lon: Number(lon), tz: Number(tz),
+          zone: this.zone || tz, // For display only; see compute.
+          lat: Number(lat), lon: Number(lon), tz,
           start_date: start, end_date: end, max_results: 100, mode, filters: this.filters,
         });
       },
       async compute(request) {
         await engineReady();
-        const response = JSON.parse(await window.getPanchanga(request));
+        const { zone, ...input } = JSON.parse(request);
+        const response = JSON.parse(await window.getPanchanga(JSON.stringify(input)));
         if (response.err) throw new Error("engine reported an error");
         return response.data;
       },
@@ -419,7 +491,7 @@
       async showDay() {
         const request = this.dayRequest;
         if (!request || this.tab !== "day" || this.dayView?.request === request) return;
-        const { tz } = JSON.parse(request);
+        const { zone: tz } = JSON.parse(request);
         this.dayBusy = true;
         try {
           const spans = await this.compute(request);
@@ -449,7 +521,7 @@
 
       async search() {
         const request = this.searchRequest;
-        const { tz } = JSON.parse(request);
+        const { zone: tz } = JSON.parse(request);
         this.searching = true;
         this.error = "";
         try {
@@ -486,7 +558,7 @@
         }
       },
       choosePlace(match) {
-        Object.assign(this.settings, { place: match.display_name, lat: Number(match.lat), lon: Number(match.lon) });
+        Object.assign(this.settings, { place: match.display_name, lat: Number(match.lat), lon: Number(match.lon), autoZone: true });
         this.matches = [];
         this.query = "";
       },

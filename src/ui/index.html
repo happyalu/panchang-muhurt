@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Panchanga and Muhurta</title>
-    <!-- main.zig replaces the next three tags with the files themselves. -->
+    <!-- main.zig replaces the next four tags with the files themselves. -->
     <link rel="stylesheet" href="style.css" />
     <script src="vue.js"></script>
+    <script src="tz-lookup.js"></script>
     <script defer src="app.js"></script>
     <!-- Provides getPanchanga and isSwiephAvailable. -->
     <script src="webui.js"></script>
@@ -61,10 +62,15 @@
             </ul>
 
             <div class="row">
-              <label class="field"><span>Latitude</span><input v-model="settings.lat" type="number" step="any" min="-90" max="90" @input="settings.place = ''" /></label>
-              <label class="field"><span>Longitude</span><input v-model="settings.lon" type="number" step="any" min="-180" max="180" @input="settings.place = ''" /></label>
-              <label class="field"><span>Hours from UTC</span><input v-model="settings.tz" type="number" step="0.25" min="-12" max="14" /></label>
+              <label class="field"><span>Latitude</span><input v-model="settings.lat" type="number" step="any" min="-90" max="90" @input="movedByHand" /></label>
+              <label class="field"><span>Longitude</span><input v-model="settings.lon" type="number" step="any" min="-180" max="180" @input="movedByHand" /></label>
+              <label class="field"><span>Hours from UTC</span><input v-model="hours" type="number" step="any" min="-14" max="15" /></label>
             </div>
+            <p v-if="zone" class="hint">Time zone: {{ zone.replaceAll("_", " ") }}, found from the location. Summer time is included.</p>
+            <p v-else-if="!settings.autoZone" class="hint">
+              These hours were set by hand and are used for every date.
+              <button class="quiet" @click="settings.autoZone = true">Use the location’s time zone</button>
+            </p>
             <p v-if="!placeValid" class="notice warn" role="status">Enter a latitude, longitude and hours from UTC.</p>
             <p v-if="zoneLooksWrong" class="notice warn" role="status">
               UTC{{ zoneText }} looks wrong for this place. Set the hours from UTC for the dates you are viewing, including summer time.
