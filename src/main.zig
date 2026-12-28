@@ -1,3 +1,7 @@
+const std = @import("std");
+const api = @import("api.zig");
+const webui = @import("webui");
+
 // The page with its style sheet and scripts inlined, as webui serves one file.
 const page_html: [:0]const u8 = blk: {
     var html: []const u8 = @embedFile("ui/index.html");
@@ -16,9 +20,6 @@ fn inlined(comptime html: []const u8, comptime tag: []const u8, comptime open: [
     const at = std.mem.indexOf(u8, html, tag) orelse @compileError("missing from index.html: " ++ tag);
     return html[0..at] ++ open ++ content ++ close ++ html[at + tag.len ..];
 }
-
-var panchang_window: webui = undefined;
-var muhurt_window: webui = undefined;
 
 var alloc: std.mem.Allocator = undefined;
 var io: std.Io = undefined;
@@ -39,17 +40,12 @@ pub fn main(init: std.process.Init) !void {
     ephe_path = try std.fs.path.join(alloc, &[_][]const u8{ exe_path, "ephe" });
     defer alloc.free(ephe_path);
 
-    panchang_window = try webui.newWindow();
-    muhurt_window = try webui.newWindow();
-
     var win = try webui.newWindow();
     _ = try win.binding("getPanchanga", getPanchanga);
     _ = try win.binding("isSwiephAvailable", isSwiephAvailable);
     // Browsers keep settings per address, so use the same port each time if it is free.
     win.setPort(47825) catch {};
     _ = try win.show(page_html);
-
-    //std.debug.print("{d}\n", .{try webui.getPort(win)});
 
     webui.wait();
 }
@@ -73,7 +69,3 @@ fn getPanchanga(e: *webui.Event, input_json: [:0]const u8) void {
     defer alloc.free(json);
     e.returnString(json);
 }
-
-const std = @import("std");
-const api = @import("api.zig");
-const webui = @import("webui");

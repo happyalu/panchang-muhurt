@@ -142,7 +142,6 @@ pub fn Ephemeris(comptime T: type) type {
 
             if (diff < 0) diff += 360;
 
-            //std.debug.print("pos: {d}  lon: {d}  diff: {d}\n", .{ pos.lon, cross_lon, diff });
             var iters: i32 = 0;
             while (!std.math.approxEqAbs(f64, diff, 0, lon_precision)) : (iters += 1) {
                 if (iters > 100) return error.CalcFailure;
@@ -155,7 +154,6 @@ pub fn Ephemeris(comptime T: type) type {
                 pos = try self.getPosition(ctx, jd);
                 diff = circularDifference(cross_lon, pos.lon);
                 speed = pos.speed;
-                //std.debug.print("jd: {d} diff: {d} t: {d} pos: {d} speed:{d}\n", .{ jd, diff, t, pos.lon, pos.speed });
             }
             return jd;
         }
@@ -195,7 +193,6 @@ fn PositionSpanIterator(T: type) type {
             }
 
             const next_val = @mod((1.0 + self.prev_idx) * self.span, 360);
-            //std.debug.print("seeking value {d}\n", .{next_val});
 
             const p = try self.eph.getCrossing(next_val, self.prev_jd, self.ctx);
 
@@ -257,7 +254,6 @@ test "split position" {
     var idx: u32 = 0;
     while (try iter.next()) |p| : (idx += 1) {
         try testing.expectEqualDeep(truth[idx], p);
-        //std.debug.print(".idx = {d}, .jd_start={d}, .jd_end={d}\n", .{ p.idx, p.jd_start, p.jd_end });
     }
     try testing.expectEqual(8, idx);
 }

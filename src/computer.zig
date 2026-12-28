@@ -48,9 +48,8 @@ pub fn Computer(T: type) type {
 
         fn getTithi(self: Self, jd: f64) !panchanga.Tithi {
             const pos = try self.eph.getPosition(.{ .ptype = .moon_minus_sun }, jd);
-            //std.debug.print("pos: {}\n", .{pos});
             const tithi: u5 = @intFromFloat(@divTrunc(pos.lon, 360.0 / 30.0));
-            return @enumFromInt(tithi);
+            return @fromBackingInt(tithi);
         }
 
         // If a date is given, we need to convert to sunrise-based timestamps.
@@ -91,13 +90,9 @@ pub fn Computer(T: type) type {
             self.spans_buf.clearRetainingCapacity();
 
             for (self.spans.items) |item| {
-                //std.debug.print("{any}\n", .{item});
-
                 if (item.end.jdn() < self.comp_opts.begin.jdn() or std.math.approxEqAbs(f64, item.end.jdn(), self.comp_opts.begin.jdn(), 2.0 / 86400.0)) {
                     continue;
                 }
-
-                //std.debug.print("{d}  -- {d}\n", .{ item.begin.jdn(), self.comp_opts.end.jdn() });
 
                 if (item.begin.jdn() > self.comp_opts.end.jdn() or std.math.approxEqAbs(f64, item.begin.jdn(), self.comp_opts.end.jdn(), 2.0 / 86400.0)) {
                     continue;
@@ -106,7 +101,6 @@ pub fn Computer(T: type) type {
                 var x = item;
                 x.panchanga.computeDosha(filter_opts.dosha_options);
                 const d = x.panchanga.dosha;
-                //std.debug.print("{any}\n", .{x});
 
                 var is_valid = true;
 
@@ -146,12 +140,10 @@ pub fn Computer(T: type) type {
 
                 prev_sunrise = next_sunrise;
 
-                prev_wara = @enumFromInt(time.Time.fromJdn(prev_sunrise.?, opts.begin.tz).dayOfWeek());
+                prev_wara = @fromBackingInt(time.Time.fromJdn(prev_sunrise.?, opts.begin.tz).dayOfWeek());
                 prev_tithi = try self.getTithi(prev_sunrise.?);
 
                 jd = next_sunrise + 0.5;
-
-                //std.debug.print("{} {} {}\n", .{ dow, prev_tithi, prev_wara });
             }
         }
 
@@ -159,11 +151,11 @@ pub fn Computer(T: type) type {
             var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 60.0, .{ .ptype = .moon_minus_sun });
 
             while (try iter.next()) |e| {
-                //std.debug.print("{d} {d} {d}\n", .{ e.idx, e.idx / 2, 0 });
-                const cur_tithi: panchanga.Tithi = @enumFromInt(@as(u5, @intFromFloat(e.idx / 2)));
+                const cur_tithi: panchanga.Tithi = @fromBackingInt(@intFromFloat(e.idx / 2));
                 const cur_karana = panchanga.Karana.fromIdx(@as(u6, @intFromFloat(e.idx)));
 
-                try self.events.append(self.alloc, 
+                try self.events.append(
+                    self.alloc,
                     .{
                         .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
                         .end = time.Time.fromJdn(e.jd_end, opts.begin.tz),
@@ -177,7 +169,7 @@ pub fn Computer(T: type) type {
             var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 27.0, .{ .ptype = .moon_plus_sun });
 
             while (try iter.next()) |e| {
-                const cur_yoga: panchanga.Yoga = @enumFromInt(@as(u5, @intFromFloat(e.idx)));
+                const cur_yoga: panchanga.Yoga = @fromBackingInt(@intFromFloat(e.idx));
 
                 try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
@@ -194,7 +186,7 @@ pub fn Computer(T: type) type {
             var iter = self.eph.splitPosition(opts.begin.jdn() - 2, opts.end.jdn(), 360.0 / 27.0, .{ .ptype = .moon });
 
             while (try iter.next()) |e| {
-                const cur_nakshatra: panchanga.Nakshatra = @enumFromInt(@as(u5, @intFromFloat(e.idx)));
+                const cur_nakshatra: panchanga.Nakshatra = @fromBackingInt(@intFromFloat(e.idx));
                 if (e.jd_end < opts.begin.jdn()) continue;
 
                 try self.events.append(self.alloc, .{
@@ -237,7 +229,7 @@ pub fn Computer(T: type) type {
                 const ekargala_lon = 360.0 - sun_lon;
                 const ekargala_idx = @divTrunc(ekargala_lon, 360.0 / 27.0);
 
-                const cur_ekargala: panchanga.Nakshatra = @enumFromInt(@as(u5, @intFromFloat(ekargala_idx)));
+                const cur_ekargala: panchanga.Nakshatra = @fromBackingInt(@intFromFloat(ekargala_idx));
 
                 try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
@@ -251,7 +243,7 @@ pub fn Computer(T: type) type {
             var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 12.0, .{ .ptype = .sun });
 
             while (try iter.next()) |e| {
-                const cur_rashi: panchanga.Rashi = @enumFromInt(@as(u4, @intFromFloat(e.idx)));
+                const cur_rashi: panchanga.Rashi = @fromBackingInt(@intFromFloat(e.idx));
 
                 try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
@@ -265,7 +257,7 @@ pub fn Computer(T: type) type {
             var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 12.0, .{ .ptype = .moon });
 
             while (try iter.next()) |e| {
-                const cur_rashi: panchanga.Rashi = @enumFromInt(@as(u4, @intFromFloat(e.idx)));
+                const cur_rashi: panchanga.Rashi = @fromBackingInt(@intFromFloat(e.idx));
 
                 try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
@@ -279,7 +271,7 @@ pub fn Computer(T: type) type {
             var iter = self.eph.splitPosition(opts.begin.jdn(), opts.end.jdn(), 360.0 / 12.0, .{ .ptype = .asc, .lon = opts.lon, .lat = opts.lat });
 
             while (try iter.next()) |e| {
-                const cur_rashi: panchanga.Rashi = @enumFromInt(@as(u4, @intFromFloat(e.idx)));
+                const cur_rashi: panchanga.Rashi = @fromBackingInt(@intFromFloat(e.idx));
 
                 try self.events.append(self.alloc, .{
                     .begin = time.Time.fromJdn(e.jd_start, opts.begin.tz),
@@ -351,8 +343,6 @@ test "tithi events" {
         .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 25, .tz = 5.5 }),
     });
 
-    //std.debug.print("{any}\n", .{comp.events.items});
-
     const truth = &[_]event.Span{
         .{
             .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
@@ -395,8 +385,6 @@ test "yoga events" {
         .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 25, .tz = 5.5 }),
     });
 
-    //std.debug.print("{any}\n", .{comp.events.items});
-
     const truth = &[_]event.Span{
         .{
             .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .hh = 0, .mm = 0, .ss = 0, .tz = 5.5 }),
@@ -428,8 +416,6 @@ test "nakshatra events" {
         .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 23, .tz = 5.5 }),
         .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 24, .tz = 5.5 }),
     });
-
-    //std.debug.print("{any}\n", .{comp.events.items});
 
     const truth = &[_]event.Span{
         .{
@@ -478,8 +464,6 @@ test "ekargala events" {
         .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 7, .hh = 6, .mm = 10, .ss = 0, .tz = 5.5 }),
     });
 
-    //std.debug.print("{any}\n", .{comp.events.items});
-
     const truth = &[_]event.Span{
         .{
             .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .hh = 6, .mm = 10, .ss = 0, .tz = 5.5 }),
@@ -501,8 +485,6 @@ test "surya rashi events" {
         .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .tz = 5.5 }),
         .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 8, .d = 7, .tz = 5.5 }),
     });
-
-    //std.debug.print("{any}\n", .{comp.events.items});
 
     const truth = &[_]event.Span{
         .{
@@ -530,8 +512,6 @@ test "chandra rashi events" {
         .begin = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 6, .tz = 5.5 }),
         .end = time.Time.fromTimestamp(.{ .y = 2025, .m = 7, .d = 10, .tz = 5.5 }),
     });
-
-    //std.debug.print("{any}\n", .{comp.events.items});
 
     const truth = &[_]event.Span{
         .{
@@ -569,8 +549,6 @@ test "lagna events" {
         .lon = pune_lon,
         .lat = pune_lat,
     });
-
-    //std.debug.print("{any}\n", .{comp.events.items});
 
     const truth = &[_]event.Span{
         .{

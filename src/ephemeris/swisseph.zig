@@ -15,31 +15,31 @@ const SweErr = error{
 const planet_map = blk: {
     var map: [@typeInfo(ephemeris.Planet).@"enum".field_names.len]c_int = undefined;
     map[
-        @intFromEnum(ephemeris.Planet.sun)
+        @backingInt(ephemeris.Planet.sun)
     ] = c.SE_SUN;
     map[
-        @intFromEnum(ephemeris.Planet.mercury)
+        @backingInt(ephemeris.Planet.mercury)
     ] = c.SE_MERCURY;
     map[
-        @intFromEnum(ephemeris.Planet.venus)
+        @backingInt(ephemeris.Planet.venus)
     ] = c.SE_VENUS;
     map[
-        @intFromEnum(ephemeris.Planet.mars)
+        @backingInt(ephemeris.Planet.mars)
     ] = c.SE_MARS;
     map[
-        @intFromEnum(ephemeris.Planet.jupiter)
+        @backingInt(ephemeris.Planet.jupiter)
     ] = c.SE_JUPITER;
     map[
-        @intFromEnum(ephemeris.Planet.saturn)
+        @backingInt(ephemeris.Planet.saturn)
     ] = c.SE_SATURN;
     map[
-        @intFromEnum(ephemeris.Planet.moon)
+        @backingInt(ephemeris.Planet.moon)
     ] = c.SE_MOON;
     map[
-        @intFromEnum(ephemeris.Planet.rahu)
+        @backingInt(ephemeris.Planet.rahu)
     ] = c.SE_MEAN_NODE;
     map[
-        @intFromEnum(ephemeris.Planet.ketu)
+        @backingInt(ephemeris.Planet.ketu)
     ] = c.SE_MEAN_NODE;
 
     break :blk map;
@@ -100,7 +100,7 @@ pub const Swe = struct {
     }
 
     pub fn getPlanetPosition(self: *const @This(), planet: ephemeris.Planet, jd: f64) !ephemeris.Position {
-        const p = planet_map[@intFromEnum(planet)];
+        const p = planet_map[@backingInt(planet)];
 
         var result: [6]f64 = undefined;
         var errmsg: [c.AS_MAXCH]u8 = undefined;

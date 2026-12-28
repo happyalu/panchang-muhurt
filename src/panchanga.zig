@@ -121,7 +121,7 @@ pub const Nakshatra = enum {
             .{ .vish = .{ 30, 34 }, .ushna = .{ 20, 30 } }, // 27
         };
 
-        return ghati_array[@intFromEnum(self)];
+        return ghati_array[@backingInt(self)];
     }
 };
 
@@ -178,7 +178,7 @@ pub const Karana = enum {
             else => {},
         }
 
-        return @enumFromInt((idx - 1) % 7);
+        return @fromBackingInt(@intCast((idx - 1) % 7));
     }
 };
 
@@ -226,13 +226,13 @@ pub const Panchanga = struct {
         self.dosha = .{};
 
         if (options.no_krakach_yoga) {
-            const t: u5 = @intFromEnum(self.uday_tithi);
-            const w: u4 = @intFromEnum(self.wara);
+            const t: u5 = @backingInt(self.uday_tithi);
+            const w: u4 = @backingInt(self.wara);
             if ((t % 15) + w + 2 == 13) self.dosha.krakacha_yoga = true;
         }
 
         if (options.no_rikta_tithi) {
-            if ((self.uday_tithi == .amavasya) or (@mod(@as(u5, @intFromEnum(self.uday_tithi)) + 1, 5) == 4)) self.dosha.rikta_tithi = true;
+            if ((self.uday_tithi == .amavasya) or (@mod(@as(u5, @backingInt(self.uday_tithi)) + 1, 5) == 4)) self.dosha.rikta_tithi = true;
         }
 
         if (options.no_sthir_karan) {
@@ -255,9 +255,9 @@ pub const Panchanga = struct {
         }
 
         {
-            const n_idx: u6 = @intFromEnum(self.nakshatra);
+            const n_idx: u6 = @backingInt(self.nakshatra);
             for (options.good_tarabala_for) |natal| {
-                const natal_idx: u5 = @intFromEnum(natal);
+                const natal_idx: u5 = @backingInt(natal);
                 switch (@mod(n_idx + 27 - natal_idx, 9)) {
                     0, 2, 4, 6 => self.dosha.bad_tarabala = true,
                     else => {},
@@ -280,11 +280,10 @@ pub const Panchanga = struct {
                 houses.set(h - 1);
             }
 
-            const r_idx: u5 = @intFromEnum(self.chandra_rashi);
+            const r_idx: u5 = @backingInt(self.chandra_rashi);
             for (options.good_chandrabala_for) |natal| {
-                const natal_idx: u5 = @intFromEnum(natal);
+                const natal_idx: u5 = @backingInt(natal);
                 const diff = @mod(r_idx + 12 - natal_idx, 12);
-                //std.debug.print("{} {} {} {}\n", .{ houses, natal_idx, r_idx, diff });
                 if (houses.isSet(diff)) self.dosha.bad_chandrabala = true;
             }
         }
@@ -299,8 +298,8 @@ pub const Panchanga = struct {
         if (options.sun_not_in_jup_sign and (self.surya_rashi == .sagittarius or self.surya_rashi == .pisces)) self.dosha.sun_in_jup_sign = true;
 
         if (options.no_ekargala) {
-            const n1 = @as(u6, @intFromEnum(self.ekargala));
-            const n2 = @as(u6, @intFromEnum(self.nakshatra));
+            const n1 = @as(u6, @backingInt(self.ekargala));
+            const n2 = @as(u6, @backingInt(self.nakshatra));
 
             switch (@mod(27 + n2 - n1, 27)) {
                 0, 1, 6, 9, 13, 15, 17, 19, 20 => self.dosha.ekargala = true,
