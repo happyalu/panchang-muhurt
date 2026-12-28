@@ -8,7 +8,7 @@ I had taken a short course on [Panchanga and Muhurta](https://www.brhat.in/drash
 
 # Using it
 
-Open [panchang.happyalu.net](https://panchang.happyalu.net) in a browser, on a phone or computer. After the first visit it also works offline, and it can be installed from the browser's menu. Everything is calculated on your device; only place searches are sent to OpenStreetMap.
+Open [panchang.happyalu.net](https://panchang.happyalu.net) in a browser, on a phone or computer. After the first visit it also works offline, and it can be installed from the browser's menu. Everything is calculated on your device; only place searches are sent to OpenStreetMap. The first visit also downloads 1.8 MB of Swiss Ephemeris data from GitHub.
 
 Desktop programs are available on the [Releases](https://github.com/happyalu/panchang-muhurt/releases) page.
 
