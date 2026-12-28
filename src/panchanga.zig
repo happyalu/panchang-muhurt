@@ -90,35 +90,35 @@ pub const Nakshatra = enum {
     uttara_bhadrapada,
     revati,
 
-    pub fn getGhatiBoundaries(self: Nakshatra) struct { vish: [2]f64, ushna: [2]f64 } {
+    pub fn getGhatiBoundaries(self: Nakshatra) struct { visha: [2]f64, ushna: [2]f64 } {
         const ghati_array = [_]@TypeOf(getGhatiBoundaries(self)){
-            .{ .vish = .{ 50, 54 }, .ushna = .{ 7.5, 15 } }, // 1
-            .{ .vish = .{ 24, 28 }, .ushna = .{ 55, 60 } }, // 2
-            .{ .vish = .{ 30, 34 }, .ushna = .{ 21, 30 } }, // 3
-            .{ .vish = .{ 40, 44 }, .ushna = .{ 7.5, 15 } }, // 4
-            .{ .vish = .{ 14, 18 }, .ushna = .{ 55, 60 } }, // 5
-            .{ .vish = .{ 11, 15 }, .ushna = .{ 21, 30 } }, // 6
-            .{ .vish = .{ 30, 34 }, .ushna = .{ 7.5, 15 } }, // 7
-            .{ .vish = .{ 20, 24 }, .ushna = .{ 55, 60 } }, // 8
-            .{ .vish = .{ 32, 36 }, .ushna = .{ 21, 30 } }, // 9
-            .{ .vish = .{ 30, 34 }, .ushna = .{ 7.5, 15 } }, // 10
-            .{ .vish = .{ 20, 24 }, .ushna = .{ 55, 60 } }, // 11
-            .{ .vish = .{ 18, 22 }, .ushna = .{ 21, 30 } }, // 12
-            .{ .vish = .{ 22, 26 }, .ushna = .{ 7.5, 15 } }, // 13
-            .{ .vish = .{ 20, 24 }, .ushna = .{ 55, 60 } }, // 14
-            .{ .vish = .{ 14, 18 }, .ushna = .{ 21, 30 } }, // 15
-            .{ .vish = .{ 14, 18 }, .ushna = .{ 1, 8 } }, // 16
-            .{ .vish = .{ 10, 14 }, .ushna = .{ 52, 60 } }, // 17
-            .{ .vish = .{ 14, 18 }, .ushna = .{ 20, 30 } }, // 18
-            .{ .vish = .{ 20, 24 }, .ushna = .{ 1, 8 } }, // 19
-            .{ .vish = .{ 24, 28 }, .ushna = .{ 52, 60 } }, // 20
-            .{ .vish = .{ 20, 24 }, .ushna = .{ 20, 30 } }, // 21
-            .{ .vish = .{ 10, 14 }, .ushna = .{ 1, 8 } }, // 22
-            .{ .vish = .{ 10, 14 }, .ushna = .{ 52, 60 } }, // 23
-            .{ .vish = .{ 18, 22 }, .ushna = .{ 20, 30 } }, // 24
-            .{ .vish = .{ 16, 20 }, .ushna = .{ 1, 8 } }, // 25
-            .{ .vish = .{ 24, 28 }, .ushna = .{ 52, 60 } }, // 26
-            .{ .vish = .{ 30, 34 }, .ushna = .{ 20, 30 } }, // 27
+            .{ .visha = .{ 50, 54 }, .ushna = .{ 7.5, 15 } }, // 1
+            .{ .visha = .{ 24, 28 }, .ushna = .{ 55, 60 } }, // 2
+            .{ .visha = .{ 30, 34 }, .ushna = .{ 21, 30 } }, // 3
+            .{ .visha = .{ 40, 44 }, .ushna = .{ 7.5, 15 } }, // 4
+            .{ .visha = .{ 14, 18 }, .ushna = .{ 55, 60 } }, // 5
+            .{ .visha = .{ 11, 15 }, .ushna = .{ 21, 30 } }, // 6
+            .{ .visha = .{ 30, 34 }, .ushna = .{ 7.5, 15 } }, // 7
+            .{ .visha = .{ 20, 24 }, .ushna = .{ 55, 60 } }, // 8
+            .{ .visha = .{ 32, 36 }, .ushna = .{ 21, 30 } }, // 9
+            .{ .visha = .{ 30, 34 }, .ushna = .{ 7.5, 15 } }, // 10
+            .{ .visha = .{ 20, 24 }, .ushna = .{ 55, 60 } }, // 11
+            .{ .visha = .{ 18, 22 }, .ushna = .{ 21, 30 } }, // 12
+            .{ .visha = .{ 22, 26 }, .ushna = .{ 7.5, 15 } }, // 13
+            .{ .visha = .{ 20, 24 }, .ushna = .{ 55, 60 } }, // 14
+            .{ .visha = .{ 14, 18 }, .ushna = .{ 21, 30 } }, // 15
+            .{ .visha = .{ 14, 18 }, .ushna = .{ 1, 8 } }, // 16
+            .{ .visha = .{ 10, 14 }, .ushna = .{ 52, 60 } }, // 17
+            .{ .visha = .{ 14, 18 }, .ushna = .{ 20, 30 } }, // 18
+            .{ .visha = .{ 20, 24 }, .ushna = .{ 1, 8 } }, // 19
+            .{ .visha = .{ 24, 28 }, .ushna = .{ 52, 60 } }, // 20
+            .{ .visha = .{ 20, 24 }, .ushna = .{ 20, 30 } }, // 21
+            .{ .visha = .{ 10, 14 }, .ushna = .{ 1, 8 } }, // 22
+            .{ .visha = .{ 10, 14 }, .ushna = .{ 52, 60 } }, // 23
+            .{ .visha = .{ 18, 22 }, .ushna = .{ 20, 30 } }, // 24
+            .{ .visha = .{ 16, 20 }, .ushna = .{ 1, 8 } }, // 25
+            .{ .visha = .{ 24, 28 }, .ushna = .{ 52, 60 } }, // 26
+            .{ .visha = .{ 30, 34 }, .ushna = .{ 20, 30 } }, // 27
         };
 
         return ghati_array[@backingInt(self)];

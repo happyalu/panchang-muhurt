@@ -129,7 +129,7 @@ pub const Computer = struct {
 
             const ghati = (e.jd_end - e.jd_start) / 60.0;
             const bounds = nakshatra.getGhatiBoundaries();
-            try self.addEvent(e.jd_start + bounds.vish[0] * ghati, e.jd_start + bounds.vish[1] * ghati, .visha_ghati);
+            try self.addEvent(e.jd_start + bounds.visha[0] * ghati, e.jd_start + bounds.visha[1] * ghati, .visha_ghati);
             try self.addEvent(e.jd_start + bounds.ushna[0] * ghati, e.jd_start + bounds.ushna[1] * ghati, .ushna_ghati);
         }
     }

@@ -642,9 +642,10 @@
       },
       async showDay() {
         const request = this.dayRequest;
-        if (!request || this.tab !== "day") return;
-        if (this.dayView?.request === request) {
-          this.dayBusy = false; // Back to a day that is still showing.
+        if (this.tab !== "day") return;
+        // No usable date, or back to a day that is still showing.
+        if (!request || this.dayView?.request === request) {
+          this.dayBusy = false;
           return;
         }
         const { zone, call } = JSON.parse(request);
@@ -669,7 +670,7 @@
             slots: describe(blocks, zone, call.blocks.avoid.occupied_houses),
           });
         } catch (error) {
-          if (request !== this.dayRequest) return;
+          if (request !== this.dayRequest || this.tab !== "day") return;
           console.error(error);
           this.dayView = null;
           this.error = errorText(error);
