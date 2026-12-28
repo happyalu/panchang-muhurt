@@ -12,6 +12,10 @@ const EPHE_FILES = {
   "semo_18.se1": "sha256-7PpU2/W8C1qbw+BO0oYpqCHphiXqyuOPQHBZO7oOKYA=",
   "sepl_18.se1": "sha256-C35Bbjwb6eag3R1xHa5/doV5Og598T92NjpJPcJ7bqE=",
 };
+// In milliseconds. The engine starts without the data if it takes longer than
+// EPHE_WAIT; the download carries on, so the data is there for the next request.
+const EPHE_WAIT = 15000;
+const EPHE_TIMEOUT = 120000; // For each source.
 const EPHE_CACHE = `ephemeris-${EPHE_COMMIT}`;
 
 const OK = 0, EBADF = 8, EINVAL = 28, ENOENT = 44, ENOSYS = 52;
@@ -128,7 +132,7 @@ async function downloadEphemeris(name, integrity) {
   let failure;
   for (const source of EPHE_SOURCES) {
     try {
-      const response = await fetch(source + name, { integrity });
+      const response = await fetch(source + name, { integrity, signal: AbortSignal.timeout(EPHE_TIMEOUT) });
       if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
       await cache?.put(EPHE_SOURCES[0] + name, response.clone()).catch(() => {});
       return await response.arrayBuffer();
@@ -139,16 +143,21 @@ async function downloadEphemeris(name, integrity) {
   throw failure;
 }
 
+async function loadEphemeris() {
+  const downloads = Object.entries(EPHE_FILES).map(([name, integrity]) =>
+    downloadEphemeris(name, integrity).then(
+      (data) => files.set(`ephe/${name}`, new Uint8Array(data)),
+      (error) => console.warn("Ephemeris data not loaded:", error),
+    ),
+  );
+  await Promise.race([Promise.all(downloads), new Promise((resolve) => setTimeout(resolve, EPHE_WAIT))]);
+}
+
 async function load() {
   const [module] = await Promise.all([
     download("engine.wasm").then((code) => WebAssembly.compile(code)),
     // Without its data the engine still works, but is less accurate.
-    ...Object.entries(EPHE_FILES).map(([name, integrity]) =>
-      downloadEphemeris(name, integrity).then(
-        (data) => files.set(`ephe/${name}`, new Uint8Array(data)),
-        (error) => console.warn("Ephemeris data not loaded:", error),
-      ),
-    ),
+    loadEphemeris(),
   ]);
 
   const imports = {};

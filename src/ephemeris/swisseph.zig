@@ -45,6 +45,12 @@ const planet_map = blk: {
     break :blk map;
 };
 
+// Without its files, swisseph switches to a built-in model and says so in the
+// flags it returns.
+fn usedDataFiles(retcode: c_int) bool {
+    return retcode > 0 and (retcode & c.SEFLG_SWIEPH) != 0;
+}
+
 pub const Swe = struct {
     is_swieph_available: bool,
     iflags: c_int,
@@ -68,7 +74,7 @@ pub const Swe = struct {
         // Use a modern date (J2000): the files for other eras are optional.
         const jd_j2000 = 2451545.0;
         const retcode = c.swe_calc_ut(jd_j2000, c.SE_MOON, iflags, result[0..], &errmsg);
-        const is_swieph_available = retcode > 0 and (retcode & iflags != 0);
+        const is_swieph_available = usedDataFiles(retcode);
 
         if (!is_swieph_available) iflags = c.SEFLG_MOSEPH | c.SEFLG_SIDEREAL;
 
@@ -129,6 +135,19 @@ pub const Swe = struct {
         return .{ .lon = ascmc[0], .speed = ascmc_speed[0] };
     }
 };
+
+test "missing data files are noticed" {
+    var result: [6]f64 = undefined;
+    var errmsg: [c.AS_MAXCH]u8 = undefined;
+    const jd_j2000 = 2451545.0;
+
+    // The built-in model gives the same answer as a request without data files.
+    const without = c.swe_calc_ut(jd_j2000, c.SE_MOON, c.SEFLG_MOSEPH | c.SEFLG_SIDEREAL, result[0..], &errmsg);
+    try testing.expect(!usedDataFiles(without));
+
+    const with = c.swe_calc_ut(jd_j2000, c.SE_MOON, c.SEFLG_SWIEPH | c.SEFLG_SIDEREAL, result[0..], &errmsg);
+    try testing.expect(usedDataFiles(with));
+}
 
 test "calcNextSunrise" {
     const swe = try Swe.init("");

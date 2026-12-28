@@ -392,6 +392,10 @@ dt {
   margin-bottom: 1.25rem;
 }
 
+.loading {
+  margin-bottom: 1.25rem;
+}
+
 .hero h2 {
   font-size: clamp(1.6rem, 7vw, 2.4rem);
   line-height: 1.15;

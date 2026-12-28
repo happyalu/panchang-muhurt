@@ -27,10 +27,10 @@
       <main>
         <p v-if="showDataWarning" class="notice warn" role="status">
           <span v-if="isWeb">
-            The precise ephemeris could not be loaded, so times are slightly less accurate. Reload the page to try again.
+            The precise ephemeris could not be downloaded, so times may be a few seconds out. Reload the page to try again.
           </span>
           <span v-else>
-            Swiss Ephemeris data was not found, so times are slightly less accurate. To fix this, download
+            Times may be a few seconds out. For the most precise times, download
             <span class="url">https://github.com/aloistr/swisseph/archive/refs/heads/master.zip</span>
             and copy its “ephe” folder next to this program.
           </span>
@@ -129,6 +129,7 @@
               <path :d="dayView.moon.path" :transform="dayView.moon.flip ? 'scale(-1 1)' : null" class="lit" />
             </svg>
           </div>
+          <p v-else-if="dayBusy" class="loading" role="status">Loading…</p>
           <div class="hero-nav">
             <button class="step" aria-label="Previous day" @click="stepDay(-1)">‹</button>
             <input v-model="day" type="date" aria-label="Date" required />
