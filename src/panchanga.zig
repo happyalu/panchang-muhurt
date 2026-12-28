@@ -409,7 +409,7 @@ test "panchanga dosha" {
         }
         for (good_list) |good| {
             p.computeDosha(.{ .good_chandrabala_for = &[_]Rashi{good} });
-            try testing.expect(!p.dosha.bad_tarabala);
+            try testing.expect(!p.dosha.bad_chandrabala);
         }
     }
 
