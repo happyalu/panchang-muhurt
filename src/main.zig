@@ -21,14 +21,20 @@ var panchang_window: webui = undefined;
 var muhurt_window: webui = undefined;
 
 var alloc: std.mem.Allocator = undefined;
+var io: std.Io = undefined;
+
+// webui answers each request on its own thread, but on Windows and macOS all
+// threads share the state of Swiss Ephemeris. Hold this while using the engine.
+var engine_mutex: std.Io.Mutex = .init;
 
 // Folder that may contain the Swiss Ephemeris data files.
 var ephe_path: []const u8 = undefined;
 
 pub fn main(init: std.process.Init) !void {
     alloc = init.gpa;
+    io = init.io;
 
-    const exe_path = try std.process.executableDirPathAlloc(init.io, alloc);
+    const exe_path = try std.process.executableDirPathAlloc(io, alloc);
     defer alloc.free(exe_path);
     ephe_path = try std.fs.path.join(alloc, &[_][]const u8{ exe_path, "ephe" });
     defer alloc.free(ephe_path);
@@ -49,10 +55,16 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn isSwiephAvailable(e: *webui.Event) void {
+    engine_mutex.lockUncancelable(io);
+    defer engine_mutex.unlock(io);
+
     e.returnBool(api.isSwiephAvailable(ephe_path));
 }
 
 fn getPanchanga(e: *webui.Event, input_json: [:0]const u8) void {
+    engine_mutex.lockUncancelable(io);
+    defer engine_mutex.unlock(io);
+
     var output: std.Io.Writer.Allocating = .init(alloc);
     defer output.deinit();
 
